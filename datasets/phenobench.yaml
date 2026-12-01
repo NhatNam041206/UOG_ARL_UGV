@@ -1,0 +1,20 @@
+name: phenobench
+group: B
+task: T1
+format: png_masks
+license: Check on download
+version: "2023"
+homepage: https://www.phenobench.org/dataset.html
+files: []
+manual_download: true
+manual_instructions: >-
+  Open the PhenoBench dataset page, review and accept the license terms, download the
+  official PhenoBench archive (images + leaf instance masks), and place it under
+  $ARTIFACT_ROOT/data/raw/phenobench/.
+expected_images: 2872
+expected_annotations: null
+count_status: recount
+notes: >-
+  Top-down UAV real-field sugar beet dataset (2,872 images per paper, recount after
+  download; > 30,000 crop leaf instance masks). Use only if the Leafbot camera looks
+  down at the bed or for segmentation pretraining (SEG).

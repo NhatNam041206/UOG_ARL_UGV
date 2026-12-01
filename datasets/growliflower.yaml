@@ -1,0 +1,19 @@
+name: growliflower
+group: B
+task: T1
+format: png_masks
+license: Check on download
+version: "2022"
+homepage: https://rs.ipb.uni-bonn.de/data/growliflower/
+files: []
+manual_download: true
+manual_instructions: >-
+  Open the University of Bonn Remote Sensing Group GrowliFlower page, review the license
+  terms, download the GrowliFlowerL (leaf instance segmentation) archive linked there,
+  and place it under $ARTIFACT_ROOT/data/raw/growliflower/.
+expected_images: null
+expected_annotations: null
+count_status: recount
+notes: >-
+  Top-down cauliflower real-field dataset with leaf instance masks on 2,587 plants.
+  Recount exact image and leaf counts after download with `leafbot data stats`.

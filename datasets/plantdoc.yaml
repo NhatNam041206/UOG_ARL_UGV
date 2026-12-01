@@ -1,0 +1,22 @@
+name: plantdoc
+group: A
+task: T1
+format: voc
+license: CC BY 4.0
+version: "1.0"
+homepage: https://github.com/pratikkayal/PlantDoc-Object-Detection-Dataset
+files:
+  - filename: PlantDoc-Object-Detection-Dataset-master.zip
+    url: https://github.com/pratikkayal/PlantDoc-Object-Detection-Dataset/archive/refs/heads/master.zip
+    url_status: verified
+    sha256: null
+    extract: true
+manual_download: false
+manual_instructions: ""
+expected_images: 2569
+expected_annotations: 8851
+count_status: verified
+notes: >-
+  13 species, 30 classes (field and web images) in Pascal VOC XML format;
+  merged to single class `leaf`. Direct GitHub master archive URL verified via HTTP HEAD
+  (200 OK, application/zip); SHA-256 will be recorded on first Colab download.

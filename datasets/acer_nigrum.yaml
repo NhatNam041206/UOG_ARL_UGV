@@ -1,0 +1,20 @@
+name: acer_nigrum
+group: D
+task: T2
+format: classification
+license: CC BY 4.0
+version: "IFML-004"
+homepage: https://iowaforestrymedialibrary.org/
+files: []
+manual_download: true
+manual_instructions: >-
+  Open the Iowa Forestry Media Library (IFML) portal, locate the Acer nigrum paired
+  adaxial/abaxial leaf scan Zenodo record (Access/Archival package), download the zip
+  archive, and place it under $ARTIFACT_ROOT/data/raw/acer_nigrum/.
+expected_images: 480
+expected_annotations: null
+count_status: report
+notes: >-
+  Acer nigrum IFML 004: 480 flatbed scanner leaf scans (paired adaxial/abaxial sides on
+  white background) for T2 leaf-side classification. Confirm the exact Zenodo record
+  DOI and archive filename from the IFML portal before pinning a direct URL.

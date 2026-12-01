@@ -1,0 +1,20 @@
+name: bracot
+group: A
+task: T1
+format: via
+license: CC BY 4.0
+version: "2020"
+homepage: https://data.mendeley.com/datasets/pmkbyjpf6k/1
+files: []
+manual_download: true
+manual_instructions: >-
+  Open the Mendeley Data homepage (DOI 10.17632/pmkbyjpf6k.1) in a browser, click
+  "Download All" to fetch the BRACOT images and VGG Image Annotator (VIA) JSON files,
+  and place the archive under $ARTIFACT_ROOT/data/raw/bracot/.
+expected_images: 300
+expected_annotations: null
+count_status: report
+notes: >-
+  Arabica coffee canopy field photos annotated as VGG Image Annotator (VIA) polygons
+  (thousands of leaves; exact count not stated in plan). Recount after download with
+  `leafbot data stats`.

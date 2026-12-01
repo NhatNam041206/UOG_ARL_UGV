@@ -1,0 +1,21 @@
+name: fieldplant
+group: A
+task: T1
+format: voc
+license: CC BY 4.0 (report)
+version: "2023"
+homepage: null
+files: []
+manual_download: true
+manual_instructions: >-
+  Confirm the official FieldPlant dataset source (Moupojou et al., IEEE Access 2023,
+  DOI 10.1109/ACCESS.2023.3263042; Roboflow Universe or Kaggle mirror) in a browser,
+  export/download the Pascal VOC XML archive, and place it under
+  $ARTIFACT_ROOT/data/raw/fieldplant/.
+expected_images: 5170
+expected_annotations: 8629
+count_status: verified
+notes: >-
+  27 disease classes in plantation field photos (Cameroon); merged to single class `leaf`
+  with original class preserved in annotation attributes. Direct homepage/download URL
+  must be confirmed (Roboflow Universe returns HTTP 403 to headless HEAD requests).

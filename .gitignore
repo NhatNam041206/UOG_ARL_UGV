@@ -1,9 +1,9 @@
 # Data, weights, runs, and recordings live only under ARTIFACT_ROOT (MyDrive/leafbot/).
-data/
-weights/
-runs/
-recordings/
-reports/
+/data/
+/weights/
+/runs/
+/recordings/
+/reports/
 
 # Binary model / media artifacts (safety net: never commit models or images/videos)
 *.pt

@@ -1,0 +1,20 @@
+name: bracol
+group: D
+task: T2
+format: classification
+license: CC BY 4.0
+version: "2019"
+homepage: https://data.mendeley.com/datasets/yy2k5y8mxg/1
+files: []
+manual_download: true
+manual_instructions: >-
+  Open the Mendeley Data homepage (DOI 10.17632/yy2k5y8mxg.1) in a browser, click
+  "Download All" to fetch the BRACOL coffee leaf archive, and place it under
+  $ARTIFACT_ROOT/data/raw/bracol/.
+expected_images: 1747
+expected_annotations: null
+count_status: report
+notes: >-
+  BRACOL coffee leaves on white paper (abaxial side only). Cannot be used alone for T2
+  because it contains only one leaf-side class. Direct Mendeley file URLs require
+  browser/API download tokens and are not pinned here.

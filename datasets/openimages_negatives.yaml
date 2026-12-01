@@ -1,0 +1,19 @@
+name: openimages_negatives
+group: C
+task: negatives
+format: images_only
+license: CC BY 4.0 (images vary; verify Open Images metadata)
+version: "v7-subset"
+homepage: https://storage.googleapis.com/openimages/web/index.html
+files: []
+manual_download: true
+manual_instructions: >-
+  Sample ~500 leaf-free background images (soil, gravel, concrete, greenhouse floor)
+  from Open Images v7 on Colab (using FiftyOne or the Open Images downloader script)
+  and place them under $ARTIFACT_ROOT/data/raw/openimages_negatives/.
+expected_images: 500
+expected_annotations: 0
+count_status: report
+notes: >-
+  Hard negative backgrounds for training only. Never mix with the local FP test set
+  (>= 200 local leaf-free frames).

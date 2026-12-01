@@ -1,0 +1,20 @@
+name: rocole
+group: A
+task: T1+T2
+format: labelbox
+license: CC BY 4.0
+version: "2019"
+homepage: https://data.mendeley.com/datasets/c5yvn32dzg/2
+files: []
+manual_download: true
+manual_instructions: >-
+  Open the Mendeley Data homepage (DOI 10.17632/c5yvn32dzg.2) in a browser, click
+  "Download All" to fetch the RoCoLe image and Labelbox JSON archive, and place the
+  downloaded archive under $ARTIFACT_ROOT/data/raw/rocole/.
+expected_images: 1560
+expected_annotations: 2329
+count_status: report
+notes: >-
+  Robusta coffee leaves captured with phone camera in field conditions. Polygons in
+  Labelbox JSON format plus adaxial/abaxial side metadata for T2. Direct Mendeley file
+  URLs require interactive browser/API tokens and are not pinned here.
