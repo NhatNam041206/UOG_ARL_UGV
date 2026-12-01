@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leafbot Vision — Video</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Leafbot Vision</div>
+    <nav class="nav">
+      <a href="/live">Live</a>
+      <a href="/image">Image</a>
+      <a href="/video" class="active">Video</a>
+      <a href="/compare">Compare</a>
+      <a href="/leaderboard">Leaderboard</a>
+      <a href="/models">Models</a>
+    </nav>
+  </header>
+  <main class="container">
+    <h1>Video Batch Job</h1>
+    <div id="vid-alert" class="alert hidden"></div>
+
+    <section class="card">
+      <form id="vid-form" class="controls">
+        <div class="field" style="min-width:240px;">
+          <label for="vid-file">Video File (max 500 MB)</label>
+          <input id="vid-file" type="file" accept="video/*" required>
+        </div>
+        <div class="field" style="min-width:220px;">
+          <label for="vid-model">Model (Registry)</label>
+          <select id="vid-model"></select>
+        </div>
+        <div class="field">
+          <label for="vid-preprocess">Preprocess</label>
+          <select id="vid-preprocess"></select>
+        </div>
+        <div class="field">
+          <label for="vid-roi">ROI</label>
+          <select id="vid-roi"></select>
+        </div>
+        <div class="field">
+          <label for="vid-tracker">Tracker</label>
+          <select id="vid-tracker"></select>
+        </div>
+        <button id="btn-vid-submit" type="submit">Start Video Job</button>
+      </form>
+    </section>
+
+    <section id="vid-job-card" class="card hidden">
+      <h2>Job <span id="vid-job-id" class="mono"></span> <span id="vid-job-status" class="badge"></span></h2>
+      <div class="progress-track" style="margin:10px 0;">
+        <div id="vid-progress-fill" class="progress-fill"></div>
+      </div>
+      <div id="vid-progress-text" class="muted" style="margin-bottom:12px;">0%</div>
+
+      <div id="vid-summary" class="stats-row hidden">
+        <div class="stat-box"><div class="stat-label">Leaves / Frame</div><div id="sum-lpf" class="stat-value">-</div></div>
+        <div class="stat-box"><div class="stat-label">Mean Conf</div><div id="sum-conf" class="stat-value">-</div></div>
+        <div class="stat-box"><div class="stat-label">Reject Rate</div><div id="sum-rej" class="stat-value">-</div></div>
+        <div class="stat-box"><div class="stat-label">Proc FPS</div><div id="sum-fps" class="stat-value">-</div></div>
+      </div>
+
+      <div id="vid-output" class="hidden">
+        <div class="controls" style="margin-bottom:10px;">
+          <a id="vid-download-mp4" class="btn" href="#" download>Download Overlay MP4</a>
+          <a id="vid-download-jsonl" class="btn secondary" href="#" download>Download JSONL</a>
+        </div>
+        <div class="media-frame">
+          <video id="vid-player" controls></video>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="/static/common.js"></script>
+  <script src="/static/video.js"></script>
+</body>
+</html>

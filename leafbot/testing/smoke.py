@@ -223,6 +223,102 @@ def run_subprocess_kill_and_resume(
     return killed_info, resumed_outcome
 
 
+def _run_web_smoke_steps(
+    laptop_dir: Path,
+    model_id: str,
+    synth: Any,
+) -> list[SmokeStepResult]:
+    """Run P8 web app smoke steps via FastAPI TestClient (image, 5 s video job, live stream)."""
+    from fastapi.testclient import TestClient
+
+    from leafbot.web.app import create_app
+
+    web_steps: list[SmokeStepResult] = []
+    web_app = create_app(artifact_root=laptop_dir)
+    with TestClient(web_app) as client:
+        # 12. Upload synthetic image to /api/infer/image
+        img_bytes = synth.sample_image.read_bytes()
+        img_resp = client.post(
+            "/api/infer/image",
+            files={"file": (synth.sample_image.name, img_bytes, "image/jpeg")},
+            data={"model_id": model_id},
+        )
+        assert img_resp.status_code == 200, img_resp.text
+        img_data = img_resp.json()
+        assert img_data["record"]["schema"] == 1
+        ov_resp = client.get(img_data["overlay_url"])
+        assert ov_resp.status_code == 200 and len(ov_resp.content) > 0
+        web_steps.append(
+            SmokeStepResult(
+                name="web_infer_image",
+                passed=True,
+                detail=f"model={model_id}, overlay_bytes={len(ov_resp.content)}, schema=1",
+            )
+        )
+
+        # 13. Upload synthetic 5 s video to /api/jobs/video and read outputs
+        vid_bytes = synth.video_path.read_bytes()
+        vid_resp = client.post(
+            "/api/jobs/video",
+            files={"file": (synth.video_path.name, vid_bytes, "video/mp4")},
+            data={"model_id": model_id},
+        )
+        assert vid_resp.status_code == 200, vid_resp.text
+        job_id = vid_resp.json()["job_id"]
+        deadline = time.monotonic() + 120.0
+        job_state: dict[str, Any] = {}
+        while time.monotonic() < deadline:
+            poll_resp = client.get(f"/api/jobs/{job_id}")
+            assert poll_resp.status_code == 200
+            job_state = poll_resp.json()
+            if job_state["status"] in {"done", "failed"}:
+                break
+            time.sleep(0.1)
+        assert job_state.get("status") == "done", job_state
+        mp4_resp = client.get(f"/api/jobs/{job_id}/video")
+        jsonl_resp = client.get(f"/api/jobs/{job_id}/results.jsonl")
+        assert mp4_resp.status_code == 200 and len(mp4_resp.content) > 0
+        assert jsonl_resp.status_code == 200
+        jsonl_count = len([ln for ln in jsonl_resp.text.splitlines() if ln.strip()])
+        assert jsonl_count == 50
+        web_steps.append(
+            SmokeStepResult(
+                name="web_video_job",
+                passed=True,
+                detail=(
+                    f"job_id={job_id}, frames={jsonl_count}, mp4_bytes={len(mp4_resp.content)}"
+                ),
+            )
+        )
+
+        # 14. Open Live MJPEG stream from synthetic video: source
+        start_resp = client.post(
+            "/api/live/start",
+            json={
+                "source": f"video:{synth.video_path}",
+                "model_id": model_id,
+                "max_frames": 5,
+                "loop_video": False,
+                "speed_multiplier": 5.0,
+            },
+        )
+        assert start_resp.status_code == 200, start_resp.text
+        with client.stream("GET", "/api/live/stream.mjpg?max_frames=2") as stream_resp:
+            assert stream_resp.status_code == 200
+            mjpeg_bytes = b"".join(stream_resp.iter_bytes())
+        assert b"Content-Type: image/jpeg" in mjpeg_bytes and b"\xff\xd8" in mjpeg_bytes
+        stop_resp = client.post("/api/live/stop")
+        assert stop_resp.status_code == 200
+        web_steps.append(
+            SmokeStepResult(
+                name="web_live_stream",
+                passed=True,
+                detail=f"source=video:{synth.video_path.name}, mjpeg_bytes={len(mjpeg_bytes)}",
+            )
+        )
+    return web_steps
+
+
 def _ensure_colab_runtime() -> None:
     import torch
 
@@ -573,5 +669,8 @@ def run_smoke(
                 ),
             )
         )
+
+        # 12-14. Web app end-to-end smoke via FastAPI TestClient (P8.3)
+        steps.extend(_run_web_smoke_steps(laptop_dir, entry.id, synth))
 
     return steps

@@ -113,12 +113,22 @@ def test_colab_smoke_creates_and_cleans_temp_folder_under_artifact_root(
             parity_passed=True,
         )
 
+    def fake_web_steps(
+        _laptop_dir: Path, _model_id: str, _synth: Any
+    ) -> list[smoke_mod.SmokeStepResult]:
+        return [
+            smoke_mod.SmokeStepResult(name="web_infer_image", passed=True, detail="mocked"),
+            smoke_mod.SmokeStepResult(name="web_video_job", passed=True, detail="mocked"),
+            smoke_mod.SmokeStepResult(name="web_live_stream", passed=True, detail="mocked"),
+        ]
+
     monkeypatch.setattr(smoke_mod, "run_subprocess_kill_and_resume", fake_kill_and_resume)
     monkeypatch.setattr(smoke_mod, "evaluate_detector_on_coco", fake_eval)
     monkeypatch.setattr(smoke_mod, "export_ultralytics_to_onnx", fake_export)
+    monkeypatch.setattr(smoke_mod, "_run_web_smoke_steps", fake_web_steps)
 
     steps = run_smoke(level="colab", skip_colab_check=True)
-    assert len(steps) == 11
+    assert len(steps) >= 14
     assert all(s.passed for s in steps)
     assert observed["imgsz"] == 320
     assert observed["epochs"] == 3

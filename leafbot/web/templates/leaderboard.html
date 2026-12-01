@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leafbot Vision — Leaderboard</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Leafbot Vision</div>
+    <nav class="nav">
+      <a href="/live">Live</a>
+      <a href="/image">Image</a>
+      <a href="/video">Video</a>
+      <a href="/compare">Compare</a>
+      <a href="/leaderboard" class="active">Leaderboard</a>
+      <a href="/models">Models</a>
+    </nav>
+  </header>
+  <main class="container">
+    <h1>Evaluation Leaderboard</h1>
+    <div id="lb-alert" class="alert hidden"></div>
+
+    <section class="card">
+      <div class="controls" style="margin-bottom:12px;">
+        <div class="field">
+          <label for="lb-stage">Filter Stage</label>
+          <select id="lb-stage">
+            <option value="">All stages</option>
+            <option value="S1">S1 — Models</option>
+            <option value="S2">S2 — Input Size</option>
+            <option value="S3">S3 — Preprocess</option>
+            <option value="S4">S4 — ROI</option>
+            <option value="S5">S5 — Flip / TTA</option>
+            <option value="S6">S6 — Postprocess / Calib</option>
+          </select>
+        </div>
+        <button id="btn-lb-refresh" type="button" class="secondary">Refresh</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="run_name">Run</th>
+            <th data-sort="stage">Stage</th>
+            <th data-sort="backend">Backend</th>
+            <th data-sort="dataset_version">Dataset</th>
+            <th data-sort="map_50">mAP@0.5</th>
+            <th data-sort="map_50_95">mAP@0.5:0.95</th>
+            <th data-sort="fp_per_image">FP/img</th>
+            <th data-sort="fps">FPS</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody id="lb-body">
+          <tr><td colspan="9" class="muted">Loading leaderboard...</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="lb-detail" class="card hidden">
+      <h2>Run Details: <span id="lb-detail-id" class="mono"></span></h2>
+      <div id="lb-plots" class="grid-2" style="margin-bottom:12px;"></div>
+      <h3>Failure Gallery</h3>
+      <div id="lb-gallery" class="gallery-grid"></div>
+    </section>
+  </main>
+  <script src="/static/common.js"></script>
+  <script src="/static/leaderboard.js"></script>
+</body>
+</html>

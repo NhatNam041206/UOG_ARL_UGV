@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leafbot Vision — Live</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Leafbot Vision</div>
+    <nav class="nav">
+      <a href="/live" class="active">Live</a>
+      <a href="/image">Image</a>
+      <a href="/video">Video</a>
+      <a href="/compare">Compare</a>
+      <a href="/leaderboard">Leaderboard</a>
+      <a href="/models">Models</a>
+    </nav>
+  </header>
+  <main class="container">
+    <h1>Live Stream</h1>
+    <div id="live-alert" class="alert hidden"></div>
+
+    <section class="card">
+      <div class="controls">
+        <div class="field" style="min-width:240px;">
+          <label for="live-source">Source (camera:0 | video:path | replay:session)</label>
+          <input id="live-source" type="text" value="camera:0" placeholder="camera:0 or video:clip.mp4">
+        </div>
+        <div class="field" style="min-width:220px;">
+          <label for="live-model">Model (Registry)</label>
+          <select id="live-model"></select>
+        </div>
+        <div class="field">
+          <label for="live-preprocess">Preprocess</label>
+          <select id="live-preprocess"></select>
+        </div>
+        <div class="field">
+          <label for="live-roi">ROI</label>
+          <select id="live-roi"></select>
+        </div>
+        <div class="field">
+          <label for="live-tracker">Tracker</label>
+          <select id="live-tracker"></select>
+        </div>
+        <label class="checkbox-field">
+          <input id="live-tta" type="checkbox"> TTA (hflip)
+        </label>
+        <button id="btn-live-start" type="button">Start</button>
+        <button id="btn-live-stop" type="button" class="danger">Stop</button>
+        <button id="btn-live-record" type="button" class="secondary">Start Recording</button>
+      </div>
+    </section>
+
+    <div class="grid-main-side">
+      <section class="card">
+        <h2>Overlay Feed (MJPEG)</h2>
+        <div class="media-frame">
+          <img id="live-stream-img" alt="Live MJPEG stream" class="hidden">
+          <span id="live-placeholder" class="muted">Stream stopped. Select a model and click Start.</span>
+        </div>
+      </section>
+
+      <div>
+        <section class="card">
+          <h2>Telemetry</h2>
+          <div class="stats-row">
+            <div class="stat-box"><div class="stat-label">Live FPS</div><div id="stat-fps" class="stat-value">0.0</div></div>
+            <div class="stat-box"><div class="stat-label">Latency</div><div id="stat-ms" class="stat-value">0.0 ms</div></div>
+            <div class="stat-box"><div class="stat-label">Dropped</div><div id="stat-dropped" class="stat-value">0</div></div>
+            <div class="stat-box"><div class="stat-label">Status</div><div id="stat-status" class="stat-value">idle</div></div>
+          </div>
+          <table>
+            <thead><tr><th>Stage</th><th>Latency (ms)</th></tr></thead>
+            <tbody id="live-stages-body">
+              <tr><td colspan="2" class="muted">No telemetry yet.</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="card">
+          <h2>Current Leaves</h2>
+          <table>
+            <thead><tr><th>ID</th><th>Conf</th><th>Status</th><th>Reason</th><th>Side</th><th>Box</th></tr></thead>
+            <tbody id="live-leaves-body">
+              <tr><td colspan="6" class="muted">Waiting for frames...</td></tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="/static/common.js"></script>
+  <script src="/static/live.js"></script>
+</body>
+</html>

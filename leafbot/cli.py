@@ -347,9 +347,39 @@ def export() -> None:
 
 
 @app.command()
-def web() -> None:
+def web(
+    host: Annotated[
+        str,
+        typer.Option("--host", help="Bind host address (use 0.0.0.0 for LAN access)."),
+    ] = "127.0.0.1",
+    port: Annotated[
+        int,
+        typer.Option("--port", help="Bind port number."),
+    ] = 8000,
+    artifact_root: Annotated[
+        Path | None,
+        typer.Option("--artifact-root", help="Override ARTIFACT_ROOT directory."),
+    ] = None,
+    reload: Annotated[
+        bool,
+        typer.Option("--reload", help="Enable uvicorn auto-reload (development only)."),
+    ] = False,
+) -> None:
     """Launch the offline FastAPI web application for inference and leaderboards (P8)."""
-    typer.echo("Web application is stubbed in P1 and will be implemented in phase P8.")
+    import os
+
+    import uvicorn
+
+    if artifact_root is not None:
+        os.environ["ARTIFACT_ROOT"] = str(artifact_root)
+
+    if reload:
+        uvicorn.run("leafbot.web.app:create_app", factory=True, host=host, port=port, reload=True)
+    else:
+        from leafbot.web.app import create_app
+
+        web_app = create_app(artifact_root=artifact_root)
+        uvicorn.run(web_app, host=host, port=port)
 
 
 if __name__ == "__main__":

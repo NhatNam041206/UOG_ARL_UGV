@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leafbot Vision — Image</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Leafbot Vision</div>
+    <nav class="nav">
+      <a href="/live">Live</a>
+      <a href="/image" class="active">Image</a>
+      <a href="/video">Video</a>
+      <a href="/compare">Compare</a>
+      <a href="/leaderboard">Leaderboard</a>
+      <a href="/models">Models</a>
+    </nav>
+  </header>
+  <main class="container">
+    <h1>Image Inference</h1>
+    <div id="img-alert" class="alert hidden"></div>
+
+    <section class="card">
+      <form id="img-form" class="controls">
+        <div class="field" style="min-width:240px;">
+          <label for="img-files">Image File(s) (max 20 MB each)</label>
+          <input id="img-files" type="file" accept="image/*" multiple required>
+        </div>
+        <div class="field" style="min-width:220px;">
+          <label for="img-model">Model (Registry)</label>
+          <select id="img-model"></select>
+        </div>
+        <div class="field">
+          <label for="img-preprocess">Preprocess</label>
+          <select id="img-preprocess"></select>
+        </div>
+        <div class="field">
+          <label for="img-roi">ROI</label>
+          <select id="img-roi"></select>
+        </div>
+        <label class="checkbox-field">
+          <input id="img-tta" type="checkbox"> TTA (hflip)
+        </label>
+        <button id="btn-img-run" type="submit">Run Inference</button>
+        <button id="btn-img-download" type="button" class="secondary" disabled>Download JSON</button>
+      </form>
+    </section>
+
+    <div id="img-results"></div>
+  </main>
+  <script src="/static/common.js"></script>
+  <script src="/static/image.js"></script>
+</body>
+</html>

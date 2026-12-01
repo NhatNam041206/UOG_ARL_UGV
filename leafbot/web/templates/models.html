@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leafbot Vision — Models</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Leafbot Vision</div>
+    <nav class="nav">
+      <a href="/live">Live</a>
+      <a href="/image">Image</a>
+      <a href="/video">Video</a>
+      <a href="/compare">Compare</a>
+      <a href="/leaderboard">Leaderboard</a>
+      <a href="/models" class="active">Models</a>
+    </nav>
+  </header>
+  <main class="container">
+    <h1>Model Registry</h1>
+    <div id="mod-alert" class="alert hidden"></div>
+
+    <section class="card">
+      <h2>Sync from Artifact Store</h2>
+      <div class="controls">
+        <div class="field" style="min-width:300px;">
+          <label for="sync-src">Source Artifact Root (optional)</label>
+          <input id="sync-src" type="text" placeholder="Leave blank for default ARTIFACT_ROOT">
+        </div>
+        <button id="btn-sync" type="button">Sync Registry &amp; Weights</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Synced Eligible Models (status=done with val metrics)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Family</th>
+            <th>Size</th>
+            <th>Imgsz</th>
+            <th>License</th>
+            <th>SHA-256</th>
+            <th>Val mAP@0.5</th>
+            <th>GPU / Train</th>
+            <th>Default</th>
+          </tr>
+        </thead>
+        <tbody id="mod-body">
+          <tr><td colspan="9" class="muted">Loading models...</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="mod-curves-card" class="card hidden">
+      <h2>Training Curves: <span id="mod-curves-id" class="mono"></span></h2>
+      <div id="mod-curves-svg"></div>
+    </section>
+  </main>
+  <script src="/static/common.js"></script>
+  <script src="/static/models.js"></script>
+</body>
+</html>

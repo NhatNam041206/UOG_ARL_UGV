@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leafbot Vision — Compare</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Leafbot Vision</div>
+    <nav class="nav">
+      <a href="/live">Live</a>
+      <a href="/image">Image</a>
+      <a href="/video">Video</a>
+      <a href="/compare" class="active">Compare</a>
+      <a href="/leaderboard">Leaderboard</a>
+      <a href="/models">Models</a>
+    </nav>
+  </header>
+  <main class="container">
+    <h1>Side-by-Side Compare</h1>
+    <div id="cmp-alert" class="alert hidden"></div>
+
+    <section class="card">
+      <form id="cmp-form">
+        <div class="controls" style="margin-bottom:12px;">
+          <div class="field" style="min-width:260px;">
+            <label for="cmp-file">Input Image (max 20 MB)</label>
+            <input id="cmp-file" type="file" accept="image/*" required>
+          </div>
+          <button id="btn-cmp-run" type="submit">Run Comparison</button>
+        </div>
+        <div class="grid-2">
+          <div class="card" style="margin:0;">
+            <h2>Config A (Left)</h2>
+            <div class="controls">
+              <div class="field"><label for="cmp-model-a">Model A</label><select id="cmp-model-a"></select></div>
+              <div class="field"><label for="cmp-pre-a">Preprocess</label><select id="cmp-pre-a"></select></div>
+              <div class="field"><label for="cmp-roi-a">ROI</label><select id="cmp-roi-a"></select></div>
+              <label class="checkbox-field"><input id="cmp-tta-a" type="checkbox"> TTA</label>
+            </div>
+          </div>
+          <div class="card" style="margin:0;">
+            <h2>Config B (Right)</h2>
+            <div class="controls">
+              <div class="field"><label for="cmp-model-b">Model B</label><select id="cmp-model-b"></select></div>
+              <div class="field"><label for="cmp-pre-b">Preprocess</label><select id="cmp-pre-b"></select></div>
+              <div class="field"><label for="cmp-roi-b">ROI</label><select id="cmp-roi-b"></select></div>
+              <label class="checkbox-field"><input id="cmp-tta-b" type="checkbox"> TTA</label>
+            </div>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <div id="cmp-output" class="grid-2 hidden">
+      <section class="card">
+        <h2 id="cmp-title-a">Left</h2>
+        <div id="cmp-stats-a" class="muted" style="margin-bottom:8px;"></div>
+        <div class="media-frame"><img id="cmp-img-a" alt="Config A overlay"></div>
+      </section>
+      <section class="card">
+        <h2 id="cmp-title-b">Right</h2>
+        <div id="cmp-stats-b" class="muted" style="margin-bottom:8px;"></div>
+        <div class="media-frame"><img id="cmp-img-b" alt="Config B overlay"></div>
+      </section>
+    </div>
+  </main>
+  <script src="/static/common.js"></script>
+  <script src="/static/compare.js"></script>
+</body>
+</html>
