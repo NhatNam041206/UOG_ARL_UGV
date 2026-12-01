@@ -1,0 +1,7 @@
+name: F1
+description: Horizontal flip p=0.5 training augmentation (default baseline for S1-S4).
+fliplr: 0.5
+flipud: 0.0
+rot90: false
+rot90_p: 0.0
+degrees: 0.0

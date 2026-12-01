@@ -1,0 +1,7 @@
+name: F2
+description: Horizontal + vertical flip p=0.5 (suited for top-down canopy mounts).
+fliplr: 0.5
+flipud: 0.5
+rot90: false
+rot90_p: 0.0
+degrees: 0.0

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+import numpy as np
+
 from leafbot.core.config import StrictConfig
 from leafbot.core.registry import PREPROCESSORS
 from leafbot.core.types import Frame
@@ -27,6 +29,10 @@ class BasicPreprocessor:
 
     def __init__(self, cfg: BasicPreprocessConfig) -> None:
         self.cfg = cfg
+
+    def transform_image(self, image_bgr: np.ndarray) -> np.ndarray:
+        """Return a copy of the BGR uint8 image unchanged."""
+        return image_bgr.copy()
 
     def process(self, frame: Frame) -> Frame:
         """Populate `frame.meta['quality']` and return the frame unchanged."""

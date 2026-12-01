@@ -121,12 +121,23 @@ _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
     "leafbot.sources.replay",
     # Preprocess
     "leafbot.preprocess.basic",
+    "leafbot.preprocess.clahe",
+    "leafbot.preprocess.whitebalance",
+    "leafbot.preprocess.gamma",
+    "leafbot.preprocess.retinex",
+    "leafbot.preprocess.denoise",
+    "leafbot.preprocess.exg_mask",
+    "leafbot.preprocess.compose",
     # ROI
     "leafbot.roi.full",
+    "leafbot.roi.static",
+    "leafbot.roi.vegetation",
+    "leafbot.roi.tiling",
     # Detectors
     "leafbot.detectors.dummy",
     "leafbot.detectors.classical_exg",
     "leafbot.detectors.ultralytics_det",
+    "leafbot.detectors.tta",
     # Trackers
     "leafbot.tracking.iou_tracker",
     "leafbot.tracking.bytetrack",

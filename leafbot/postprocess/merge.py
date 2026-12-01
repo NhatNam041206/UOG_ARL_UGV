@@ -121,3 +121,57 @@ def wbf_detections(
 
     merged.sort(key=lambda d: d.score_raw, reverse=True)
     return merged
+
+
+def merge_detections(
+    detections: list[Detection],
+    *,
+    method: str = "wbf",
+    iou_threshold: float = 0.55,
+    num_models: int = 1,
+) -> list[Detection]:
+    """Merge overlapping detections with either `wbf` or `nms`."""
+    key = method.strip().lower()
+    if key == "wbf":
+        return wbf_detections(detections, iou_threshold=iou_threshold, num_models=num_models)
+    if key == "nms":
+        return nms_detections(detections, iou_threshold=iou_threshold)
+    raise ValueError(f"Unsupported merge method {method!r}; expected 'wbf' or 'nms'.")
+
+
+def remap_detection_from_crop(
+    det: Detection,
+    offset_xy: tuple[float, float],
+    full_width: int,
+    full_height: int,
+) -> Detection | None:
+    """Translate a crop-local `Detection` (box + optional mask) to full-frame pixel coordinates."""
+    ox, oy = float(offset_xy[0]), float(offset_xy[1])
+    x1 = max(0.0, min(float(full_width), det.box_xyxy[0] + ox))
+    y1 = max(0.0, min(float(full_height), det.box_xyxy[1] + oy))
+    x2 = max(0.0, min(float(full_width), det.box_xyxy[2] + ox))
+    y2 = max(0.0, min(float(full_height), det.box_xyxy[3] + oy))
+    if x2 <= x1 or y2 <= y1:
+        return None
+
+    full_mask: np.ndarray | None = None
+    if det.mask is not None:
+        full_mask = np.zeros((full_height, full_width), dtype=bool)
+        mh, mw = det.mask.shape[:2]
+        ix = max(0, int(round(ox)))
+        iy = max(0, int(round(oy)))
+        dst_x2 = min(full_width, ix + mw)
+        dst_y2 = min(full_height, iy + mh)
+        if dst_x2 > ix and dst_y2 > iy:
+            full_mask[iy:dst_y2, ix:dst_x2] = det.mask[: dst_y2 - iy, : dst_x2 - ix].astype(bool)
+
+    return Detection(
+        box_xyxy=(x1, y1, x2, y2),
+        score_raw=det.score_raw,
+        score_cal=det.score_cal,
+        mask=full_mask,
+        track_id=det.track_id,
+        truncated=det.truncated,
+        status=det.status,
+        reject_reason=det.reject_reason,
+    )

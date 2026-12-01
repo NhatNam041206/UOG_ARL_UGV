@@ -1,0 +1,7 @@
+name: F3
+description: Horizontal + vertical flip p=0.5 plus 90-degree rotation (top-down mounts only).
+fliplr: 0.5
+flipud: 0.5
+rot90: true
+rot90_p: 0.5
+degrees: 0.0

@@ -1,0 +1,19 @@
+# Stage S3: Preprocessing sweep (design plan sections 3.4 and 3.7).
+# Run first with mode: inference_only as a quick screen on the S2 winner;
+# re-run survivors with mode: retrain (using prerender_dataset_copy) so training
+# and inference apply identical preprocessing. Update `base` to best_after_s2.yaml
+# once S1-S2 finish on Colab.
+stage: S3
+description: Preprocessing ablation P0-P6 (P7 compose added from top two survivors)
+base: configs/pipeline/default.yaml
+vary:
+  preprocess.method:
+    - none
+    - clahe_lab
+    - grayworld
+    - auto_gamma
+    - msrcr
+    - bilateral
+    - exg_mask
+mode: inference_only  # screen first; set to retrain for surviving variants
+split: val

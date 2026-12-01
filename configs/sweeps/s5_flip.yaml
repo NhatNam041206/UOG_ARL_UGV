@@ -1,0 +1,19 @@
+# Stage S5: Training flip augmentation (F0-F3) and Test-Time Augmentation (T0/T1) sweep
+# (design plan sections 3.6 and 3.7). Update `base` to best_after_s4.yaml once S4 finishes.
+stage: S5
+description: Training flip ablation (F0-F3) and TTA horizontal-flip WBF sweep (T0 vs T1)
+base: configs/pipeline/default.yaml
+vary:
+  train.flip_config:
+    - configs/train/f0_no_flip.yaml
+    - configs/train/f1_hflip.yaml
+    - configs/train/f2_hvflip.yaml
+    - configs/train/f3_hvflip_rot90.yaml
+  tta:
+    - enabled: false
+    - enabled: true
+      horizontal_flip: true
+      merge_method: wbf
+      merge_iou: 0.55
+mode: retrain  # F0-F3 retrain (3 runs beyond F1 baseline); TTA T1 is inference-only
+split: val

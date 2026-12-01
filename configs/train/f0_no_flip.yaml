@@ -1,0 +1,7 @@
+name: F0
+description: No flip training augmentation (other augmentations stay at framework defaults).
+fliplr: 0.0
+flipud: 0.0
+rot90: false
+rot90_p: 0.0
+degrees: 0.0

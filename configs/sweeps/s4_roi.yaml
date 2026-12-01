@@ -1,0 +1,25 @@
+# Stage S4: Region-of-interest (ROI) sweep (design plan sections 3.5 and 3.7).
+# Inference-only sweep on val; every ROI variant is scored against all full-frame
+# ground-truth leaves (plus an inside-ROI breakdown) so hiding hard regions never
+# inflates mAP. Update `base` to best_after_s3.yaml once S3 finishes on Colab.
+# Note: R3 (bed/row ROI) is added once row-detection exists.
+stage: S4
+description: ROI ablation R0 (full), R1 (static), R2 (vegetation), R4 (2x2 tiling 20% overlap)
+base: configs/pipeline/default.yaml
+vary:
+  roi:
+    - type: full
+    - type: static
+      camera_config: configs/cameras/default.yaml
+      crop_xyxy: [0.05, 0.10, 0.95, 0.95]
+      normalized: true
+    - type: vegetation
+      pad_frac: 0.10
+      min_green_frac: 0.002
+    - type: tiling
+      grid: [2, 2]
+      overlap: 0.20
+      merge_method: wbf
+      merge_iou: 0.55
+mode: inference_only
+split: val
