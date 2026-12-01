@@ -882,6 +882,9 @@ def run_smoke(
         # P9 freeze + final dry run on synthetic data only (never the real test split)
         steps.extend(_run_freeze_final_dry_run_steps(tmp_root))
 
+        # Colab notebook data path on synthetic DEMO datasets (EDA, summary, training data)
+        steps.extend(_run_colab_demo_data_steps(tmp_root))
+
     return steps
 
 
@@ -960,6 +963,56 @@ def _run_freeze_final_dry_run_steps(tmp_root: Path) -> list[SmokeStepResult]:
             name="final_gate_synthetic_refused",
             passed=refused,
             detail="real final refuses a synthetic freeze",
+        )
+    )
+    return results
+
+
+def _run_colab_demo_data_steps(tmp_root: Path) -> list[SmokeStepResult]:
+    """Colab notebook data path on the synthetic DEMO datasets: EDA, summary, training data."""
+    from leafbot.data.colab import (
+        generate_demo_datasets,
+        prepare_training_data,
+        show_eda_for_dataset,
+        summarize_eda,
+    )
+
+    artifact = tmp_root / "colab_demo_artifacts"
+    cards = Path(__file__).resolve().parents[2] / "datasets"
+    names = generate_demo_datasets(artifact, seed=42)
+    results: list[SmokeStepResult] = []
+    eda_ok = []
+    for name in names:
+        out = show_eda_for_dataset(name, artifact_root=artifact, cards_dir=cards, grid_samples=4)
+        eda_ok.append(out["eda"]["status"] == "done")
+    results.append(
+        SmokeStepResult(
+            name="colab_demo_eda",
+            passed=all(eda_ok) and len(eda_ok) == 3,
+            detail=f"datasets={len(names)}, eda_done={sum(eda_ok)}",
+        )
+    )
+    summary = summarize_eda(artifact)
+    text = summary.read_text(encoding="utf-8")
+    results.append(
+        SmokeStepResult(
+            name="colab_demo_eda_summary",
+            passed="Scale-mismatch warnings" in text and "demo_high_1280x960" in text,
+            detail=f"summary={summary.name}, warnings={text.count('WARNING: Scale mismatch')}",
+        )
+    )
+    data = prepare_training_data(
+        artifact,
+        dataset_version="smoke_demo",
+        names=names,
+        local_root=tmp_root / "colab_demo_local",
+        seed=42,
+    )
+    results.append(
+        SmokeStepResult(
+            name="colab_demo_training_data",
+            passed=data["leakage"].startswith("none") and Path(data["local_data_yaml"]).is_file(),
+            detail=f"images={data['images']}, boxes={data['boxes']}, splits={data['split_images']}",
         )
     )
     return results

@@ -39,6 +39,8 @@ All checkpoint and metadata writes to Drive use atomic copy/write (`<dest>.tmp.<
 
 ## 2. Colab Setup
 
+The upload bundle and the one-notebook flow (no git clone, optional Drive) are in [COLAB.md](COLAB.md). The sections below describe the same queue in more detail.
+
 Open `notebooks/leafbot_train_compare.ipynb` in Google Colab (Pro GPU runtime recommended: T4 / L4 / A100):
 
 1. **Section 0 (Settings):** Set `sweep` (e.g. `s1_models_tier1`), `dataset_version`, `retry_failed`, `max_hours`, `git_ref`, `repo_url`, and `artifact_root`.

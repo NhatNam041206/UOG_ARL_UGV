@@ -1,0 +1,19 @@
+# Stage S0: first Colab run (smoke of the whole path on real data, not a model comparison).
+# One model (YOLO26n), 15 epochs at 640 px, same base recipe as S1. Use it to prove the
+# notebook end to end on the first real dataset upload. The real comparison is S1
+# (s1_models_tier1), which runs 50 epochs per model.
+name: s0_first_run
+base_config: ../train/base.yaml
+base:
+  tier: 1
+  epochs: 15
+  imgsz: 640
+  flip: F1
+  preprocess: P0
+  seed: 42
+
+runs:
+  - family: ultralytics
+    model: yolo26n
+    size: n
+    pretrained: yolo26n.pt

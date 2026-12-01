@@ -5,6 +5,7 @@ Leaf detection, evaluation, Colab training, and an offline edge web app for Leaf
 - **Design specification:** [docs/plans/leaf-detection-pipeline-plan.md](docs/plans/leaf-detection-pipeline-plan.md)
 - **Build order:** [docs/plans/agy-implementation-plan.md](docs/plans/agy-implementation-plan.md)
 - **Setup (Colab and laptop):** [docs/SETUP.md](docs/SETUP.md)
+- **Training on Google Colab (upload bundle, no git clone):** [docs/COLAB.md](docs/COLAB.md)
 - **Edge deployment (P7: ONNX, TensorRT, real-time runner, MQTT):** [docs/DEPLOY_EDGE.md](docs/DEPLOY_EDGE.md)
 - **Freeze and final test (P9):** [docs/FREEZE.md](docs/FREEZE.md)
 - **Troubleshooting:** [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)

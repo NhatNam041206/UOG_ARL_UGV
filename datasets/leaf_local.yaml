@@ -1,0 +1,22 @@
+name: leaf_local
+group: E
+task: T1
+format: coco
+license: Owner (local Leafbot captures; not redistributed)
+version: "local-v1"
+homepage: null
+files: []
+manual_download: true
+manual_instructions: >-
+  Export the labeled local captures as one zip named leaf_local.zip. The zip must contain
+  images/ (the frames), annotations/coco.json (canonical single-class `leaf` COCO whose
+  file_name entries are relative to images/) and manifest.csv (plant_id, session_id, and
+  the other manifest columns). Upload it to /content/data_zips/leaf_local.zip in the Colab
+  file panel.
+expected_images: null
+expected_annotations: null
+count_status: recount
+notes: >-
+  The user's own field captures (Group E). They are the only data that counts for acceptance
+  (plan section 5.1 E). Not part of any public dataset. The manifest is required for the
+  plant and session group split. Never put these images in the repository.

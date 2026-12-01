@@ -676,3 +676,110 @@ def render_guide_examples_cmd(
         typer.echo(f"Render error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Rendered {len(paths)} guide example image(s) -> {out}")
+
+
+@data_app.command("eda")
+def eda_cmd(
+    name: Annotated[
+        str | None,
+        typer.Option(
+            "--name", help="Dataset name used in the report (default: card or file stem)."
+        ),
+    ] = None,
+    coco: Annotated[
+        Path | None,
+        typer.Option("--coco", help="Canonical single-class COCO JSON."),
+    ] = None,
+    images: Annotated[
+        Path | None,
+        typer.Option("--images", help="Directory that COCO file_name entries are relative to."),
+    ] = None,
+    card: Annotated[
+        str | None,
+        typer.Option(
+            "--card",
+            help="Dataset name after conversion (reads data/canonical/<card>/coco.json).",
+        ),
+    ] = None,
+    artifact_root: Annotated[
+        Path | None,
+        typer.Option("--artifact-root", help="ARTIFACT_ROOT (default: env var)."),
+    ] = None,
+    manifest: Annotated[
+        Path | None,
+        typer.Option("--manifest", help="Optional manifest.csv (enables the leakage check)."),
+    ] = None,
+    splits_dir: Annotated[
+        Path | None,
+        typer.Option("--splits-dir", help="Optional directory with train/val/test.txt."),
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", "-o", help="Output folder (default: ARTIFACT_ROOT/data/eda/<name>)."),
+    ] = None,
+    grid: Annotated[
+        int,
+        typer.Option("--grid", help="Number of random sample images in the grid."),
+    ] = 12,
+    seed: Annotated[int, typer.Option("--seed", help="Seed for the sample grid.")] = 0,
+    summary_of: Annotated[
+        Path | None,
+        typer.Option(
+            "--summary-of",
+            help="Only write EDA_SUMMARY.md for every <dir>/*/eda.json (no dataset needed).",
+        ),
+    ] = None,
+) -> None:
+    """Exploratory data analysis for one canonical dataset (eda.json, EDA.md, plots)."""
+    from leafbot.data.colab import eda_dir, resolve_canonical
+    from leafbot.data.eda import EdaError, run_eda, write_eda_summary
+    from leafbot.storage import get_artifact_root
+
+    if summary_of is not None:
+        target = write_eda_summary(summary_of)
+        typer.echo(f"Wrote {target}")
+        return
+
+    if card is None and coco is None:
+        typer.echo("EDA error: give --coco <file> or --card <name>.", err=True)
+        raise typer.Exit(code=2)
+    root = None
+    if card is not None:
+        try:
+            root = get_artifact_root(artifact_root)
+        except RuntimeError as exc:
+            typer.echo(f"EDA error: {exc}", err=True)
+            raise typer.Exit(code=2) from exc
+    if card is not None:
+        coco_path, images_dir = resolve_canonical(root, card)  # type: ignore[arg-type]
+        dataset = name or card
+    else:
+        coco_path = coco
+        images_dir = images
+        dataset = name or coco.parent.name or coco.stem
+    if images is not None:
+        images_dir = images
+    if out is None:
+        out = eda_dir(root, dataset) if root is not None else Path("eda") / dataset
+    try:
+        result = run_eda(
+            dataset,
+            coco_path,
+            images_dir,
+            out,
+            manifest_path=manifest,
+            splits_dir=splits_dir,
+            grid_samples=grid,
+            seed=seed,
+        )
+    except EdaError as exc:
+        typer.echo(f"EDA error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    counts = result.summary["counts"]
+    typer.echo(
+        f"EDA {dataset}: images={counts['images']}, boxes={counts['boxes']}, "
+        f"missing_files={counts['missing_image_files']}, corrupt={counts['corrupt_image_files']}"
+    )
+    for note in result.notes:
+        typer.echo(f"  note: {note}")
+    typer.echo(f"Wrote {result.eda_json} and {result.eda_md} (plots: {len(result.plots)})")

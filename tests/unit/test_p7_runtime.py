@@ -83,20 +83,59 @@ def test_realtime_benchmark_paced_reports_consistent_numbers(clip_40: Path, tmp_
 
 
 def test_realtime_benchmark_counts_drops_when_source_outpaces_detector(
-    clip_40: Path, tmp_path: Path
+    clip_40: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An unpaced source with a 640 px ONNX detector must drop frames (size-1 queue)."""
+    """A source that outpaces the detector drops frames, with exact counts and no wall-clock timing.
+
+    The schedule is fixed by events, not by speed:
+    1. the source releases frame 0 and waits until the detector has taken it;
+    2. the detector, on its first call, waits until the source has queued frame 39;
+    3. frames 1..39 replace each other in the size-1 queue, so 38 frames are dropped;
+    4. the detector takes frame 39 (its second call) and only then does the source finish, so the
+       end-of-stream marker finds an empty queue and nothing else is dropped.
+    Result: 40 captured, 2 processed (frames 0 and 39), 38 dropped, on any machine.
+    """
+    import threading
+
+    from leafbot.detectors.dummy import DummyDetector
+    from leafbot.runtime import realtime_bench
+
+    entered_first = threading.Event()
+    queued_last = threading.Event()
+    took_last = threading.Event()
+
+    class GatedSource(realtime_bench.PacedVideoSource):
+        def __iter__(self):  # type: ignore[no-untyped-def]
+            for frame in super().__iter__():
+                yield frame
+                if frame.frame_id == 0:
+                    assert entered_first.wait(timeout=120)
+                if frame.frame_id == 39:
+                    queued_last.set()
+                    assert took_last.wait(timeout=120)
+
+    original_detect = DummyDetector.detect
+    calls: list[int] = []
+
+    def gated_detect(self, frames):  # type: ignore[no-untyped-def]
+        calls.append(len(calls))
+        if len(calls) == 1:
+            entered_first.set()
+            assert queued_last.wait(timeout=120)
+        else:
+            took_last.set()
+        return original_detect(self, frames)
+
+    monkeypatch.setattr(realtime_bench, "PacedVideoSource", GatedSource)
+    monkeypatch.setattr(DummyDetector, "detect", gated_detect)
     cfg = PipelineConfig.model_validate(
-        {
-            "detector": {"type": "onnx", "weights": _onnx_path(tmp_path, imgsz=640), "imgsz": 640},
-            "tracker": {"type": "none", "enabled": False},
-            "sinks": [],
-        }
+        {"detector": {"type": "dummy"}, "tracker": {"type": "none", "enabled": False}, "sinks": []}
     )
-    # 100 fps releases a frame every 10 ms, faster than the ~100 ms 640 px detector can process.
-    res = benchmark_realtime(cfg, clip_40, frames=40, warmup=0, source_fps=100.0)
-    assert res["dropped_frames"] > 0
-    assert res["results_total"] < res["captured_frames"]
+    res = benchmark_realtime(cfg, clip_40, frames=40, warmup=0, source_fps=None)
+    assert res["captured_frames"] == 40
+    assert res["results_total"] == 2
+    assert res["dropped_frames"] == 38
+    assert res["results_total"] + res["dropped_frames"] == res["captured_frames"]
 
 
 def test_realtime_benchmark_refuses_fewer_than_two_frames(clip_40: Path, tmp_path: Path) -> None:

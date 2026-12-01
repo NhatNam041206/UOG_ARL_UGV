@@ -1,0 +1,107 @@
+# Training on Google Colab with the upload bundle
+
+This guide is for the person who runs training. You need a Google account, a Colab GPU, and the bundle
+(`leafbot-colab.zip`, `leafbot_colab_train_eda.ipynb`, `SHA256SUMS`, `README_COLAB.txt`). No git clone and no
+Google Drive are required. Drive is optional and recommended, because the Colab local disk is lost when the
+runtime disconnects.
+
+The notebook does the whole chain: unpack, install, dataset upload, conversion, EDA for every dataset,
+training data preparation, a smoke test, resumable training, evaluation on val, the leaderboard, the ONNX
+export, and a results download.
+
+## 1. Build the bundle (once per commit, on the laptop)
+
+The bundle is built from the **committed** `HEAD` only. Commit first.
+
+```bash
+python scripts/make_colab_bundle.py --out dist/colab
+```
+
+The output folder contains:
+
+| File | What it is |
+|---|---|
+| `leafbot-colab.zip` | The repository at `HEAD`, in a top folder `leafbot-vision/`. Includes `notebooks/` and `constraints.txt`. No `.git`, no data, weights, runs, or recordings |
+| `leafbot_colab_train_eda.ipynb` | The notebook (taken from the same archive) |
+| `SHA256SUMS` | SHA-256 of the zip and the notebook |
+| `README_COLAB.txt` | The five steps below, the commit, and whether the tree was dirty |
+
+A dirty working tree is refused. `--allow-dirty` builds anyway from `HEAD` and records that the uncommitted
+changes are **not** in the zip.
+
+## 2. The click path in Colab (five steps)
+
+1. **Open the notebook.** In Google Colab: *File > Upload notebook* and choose `leafbot_colab_train_eda.ipynb`.
+2. **Choose a GPU.** *Runtime > Change runtime type > Hardware accelerator: GPU* (T4, L4 or A100 if offered).
+3. **Upload the bundle.** Click the folder icon on the left (the file panel). Click the upload icon and choose
+   `leafbot-colab.zip`. It lands in `/content`. (Optional: check `SHA256SUMS` the same way.)
+4. **Upload the datasets you have (optional).** In the file panel, create the folder `/content/data_zips`
+   (right-click > New folder), then upload each archive there as `<dataset>.zip`. The names are listed in
+   Step 3 of the notebook. A dataset you do not upload is listed as `missing` and skipped.
+5. **Run all cells.** *Runtime > Run all*. Each step prints what it did. Before Step 2, the settings form fields
+   appear on the right of the cell.
+
+Settings (Step 2 form fields):
+
+| Field | Default | Meaning |
+|---|---|---|
+| `USE_DRIVE` | `False` | Mount Google Drive and store checkpoints there. Recommended |
+| `DRIVE_PATH` | `/content/drive/MyDrive/leafbot` | ARTIFACT_ROOT when Drive is used |
+| `DATASET_VERSION` | `colab_v1` | Name of the training data version |
+| `SWEEP` | `s1_models_tier1` | Training sweep from `configs/sweeps/` |
+| `MAX_HOURS` | `1.0` | The queue stops starting new runs after this; run the cell again to resume |
+| `SEED` | `42` | Seed for splits, sample grids, and training |
+| `DEMO_SYNTHETIC` | `False` | Generate synthetic datasets and run the tiny CPU sweep (no real data) |
+
+**Without Drive, everything (checkpoints included) is on the Colab local disk and is lost on disconnect.** The
+notebook prints this warning when it starts. With Drive, a disconnect only interrupts the run: running Step 7
+again resumes from the last checkpoint.
+
+## 3. Trying it with no data (DEMO)
+
+Set `DEMO_SYNTHETIC = True` in Step 2 and run all cells. The notebook creates three synthetic datasets at
+320x240, 640x480, and 1280x960 with different leaf sizes. Every EDA section, the summary with its scale-mismatch
+warnings, the training data preparation, a one-epoch CPU training run, the evaluation, and the results zip all
+run on them. Their numbers describe the synthetic data only.
+
+## 4. What each step produces
+
+| Step | Output (under ARTIFACT_ROOT) |
+|---|---|
+| 0 Upload | `/content/leafbot-vision` (the repository), SHA check result |
+| 1 Install | `constraints_colab.txt` (torch, numpy, OpenCV, and Windows-only pins removed), the package installed with `[train,web]` |
+| 3 Datasets | `data/raw/<name>/` and `SOURCE.md` (archive SHA-256) for each uploaded dataset |
+| 4 EDA | `data/canonical/<name>/coco.json`, `data/eda/<name>/` (`eda.json`, `EDA.md`, `plots/`, `sample_grid.png`), `data/eda/EDA_SUMMARY.md` |
+| 5 Data | `data/training/<version>/` (images, COCO splits, YOLO export, `SHA256SUMS`), and a copy on `/content/data_local` |
+| 6 Smoke | `leafbot smoke --level colab` (GPU, real kill and resume) |
+| 7 Train | `runs/train/<run_id>/` (checkpoints, `results.csv`, `status.json`), resumable |
+| 8 Evaluate | `runs/eval/<run_id>/metrics.json` (val only), `reports/leaderboard.md` |
+| 9 Register | `registry/models.yaml` (ONNX, calibrator, metrics) |
+| 10 Download | `leafbot_results.zip`: reports, leaderboard, metrics, EDA, registry, ONNX, calibrators. No raw data, no `.pt` |
+
+## 5. Reading the EDA
+
+Each dataset section shows its `EDA.md` (counts, box sizes at the raw and 640x480-equivalent scale, aspect
+ratios, boxes per image, labels, annotation sanity, near-duplicates, group leakage when splits exist) and the
+sample grid. The cross-dataset summary ends with the scale-mismatch warnings (two datasets whose medians differ
+by more than 2x) and a short guide for the decision: rescale each dataset to the camera's median leaf size
+(`leafbot data export --scale-to-median-leaf-px <px>`), or keep the originals and accept the spread.
+
+## 6. Datasets and the upload names
+
+Every dataset card in `datasets/*.yaml` has a row in Step 3 with its license, whether the download is manual,
+the upload name (`<name>.zip`), and the card's instructions. `leaf_local` is your own labeled captures: zip
+`images/`, `annotations/coco.json` (canonical single-class `leaf` COCO, file names relative to `images/`) and
+`manifest.csv` as `leaf_local.zip`. The manifest enables the plant and session group split.
+
+Datasets with format `classification` or `images_only` have no boxes; they are reported and not used for box EDA.
+
+## 7. Known limits
+
+- The notebook runs `leafbot smoke --level colab`, which requires a Colab GPU and Drive, and training on a
+  real dataset needs the sweep you choose to fit the GPU and the time limit (see `docs/TRAINING.md`).
+- Public datasets have no plant identity, so each public image is its own plant for the split. Near-duplicates
+  are still kept in the same split.
+- The test split is written for the record in Step 5 and never loaded in this notebook. It is opened once, in
+  the P9 final test.
+- See the report of the phase for what was verified and what was not verified on real Colab hardware.

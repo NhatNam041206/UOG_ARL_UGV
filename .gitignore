@@ -51,3 +51,6 @@ htmlcov/
 Thumbs.db
 .vscode/
 .idea/
+
+# Colab upload bundle output (scripts/make_colab_bundle.py)
+/dist/
