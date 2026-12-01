@@ -11,6 +11,7 @@ from typing import Any
 
 import cv2
 import matplotlib
+import numpy as np
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
 
@@ -31,6 +32,86 @@ DEFAULT_AREA_RANGES: list[list[float]] = [
     [32.0**2, 96.0**2],
     [96.0**2, 1e10],
 ]
+DEFAULT_REFERENCE_HEIGHT_PX: float = 480.0
+
+
+def _format_area_ranges_dict(area_ranges: list[list[float]]) -> dict[str, list[float]]:
+    return {
+        "all": [float(area_ranges[0][0]), float(area_ranges[0][1])],
+        "small": [float(area_ranges[1][0]), float(area_ranges[1][1])],
+        "medium": [float(area_ranges[2][0]), float(area_ranges[2][1])],
+        "large": [float(area_ranges[3][0]), float(area_ranges[3][1])],
+    }
+
+
+def derive_area_ranges_from_coco(
+    coco_gt_or_path: str | Path | dict[str, Any],
+    *,
+    reference_height_px: float | None = DEFAULT_REFERENCE_HEIGHT_PX,
+) -> tuple[list[list[float]], dict[str, Any]]:
+    """Derive small/medium/large COCO area buckets as terciles of leaf area at frame scale.
+
+    When `reference_height_px` is set (default `480.0` for 640x480 camera frames), each GT
+    box area is scaled by `(reference_height_px / img_height)^2` (identity `1.0` for 640x480
+    frames). Ignores `ignore=1`/`iscrowd=1` boxes.
+    """
+    if isinstance(coco_gt_or_path, dict):
+        gt_coco = coco_gt_or_path
+        source_label = "<in-memory>"
+    else:
+        gt_path = Path(coco_gt_or_path)
+        if not gt_path.is_file():
+            raise FileNotFoundError(f"COCO ground-truth file not found: {gt_path}")
+        gt_coco = json.loads(gt_path.read_text(encoding="utf-8"))
+        source_label = str(gt_path)
+
+    img_heights: dict[int, float] = {
+        int(img["id"]): float(img.get("height", 0)) for img in gt_coco.get("images", [])
+    }
+
+    areas: list[float] = []
+    for ann in gt_coco.get("annotations", []):
+        if _is_ignored(ann):
+            continue
+        bbox = ann.get("bbox", [0.0, 0.0, 0.0, 0.0])
+        raw_area = float(ann.get("area") or (float(bbox[2]) * float(bbox[3])))
+        if raw_area <= 0.0:
+            continue
+        img_h = img_heights.get(int(ann["image_id"]), 0.0)
+        if reference_height_px is not None and img_h > 0.0:
+            scale = float(reference_height_px) / img_h
+            areas.append(raw_area * (scale**2))
+        else:
+            areas.append(raw_area)
+
+    if not areas:
+        raise ValueError(
+            f"Cannot derive tercile area ranges from {source_label}: no active GT boxes found."
+        )
+
+    arr = np.asarray(areas, dtype=np.float64)
+    t1_raw, t2_raw = np.percentile(arr, [100.0 / 3.0, 200.0 / 3.0])
+    t1 = round(float(t1_raw), 2)
+    t2 = round(float(t2_raw), 2)
+    if t2 <= t1:
+        t2 = round(t1 + 1.0, 2)
+
+    ranges: list[list[float]] = [
+        [0.0, 1e10],
+        [0.0, t1],
+        [t1, t2],
+        [t2, 1e10],
+    ]
+    meta: dict[str, Any] = {
+        "source": "derived",
+        "source_gt": source_label,
+        "method": "terciles_at_frame_scale",
+        "reference_height_px": reference_height_px,
+        "num_gt_boxes": len(areas),
+        "thresholds_px2": [t1, t2],
+        "ranges": _format_area_ranges_dict(ranges),
+    }
+    return ranges, meta
 
 
 def _is_ignored(ann: dict[str, Any]) -> bool:
@@ -159,9 +240,13 @@ def evaluate_coco_dicts(
     operating_threshold: float = 0.55,
     iou_threshold: float = 0.5,
     area_ranges: list[list[float]] | None = None,
+    area_ranges_source: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate COCO-format detections against COCO-format ground truth via pycocotools."""
-    ranges = area_ranges or DEFAULT_AREA_RANGES
+    is_default = area_ranges is None
+    ranges = DEFAULT_AREA_RANGES if is_default else area_ranges
+    ranges_source = "coco_default" if is_default else (area_ranges_source or "custom")
+    ranges_dict = _format_area_ranges_dict(ranges)
     gt_norm = _normalize_gt_for_pycocotools(gt_coco)
     active_gt_count = sum(1 for a in gt_norm.get("annotations", []) if not _is_ignored(a))
     has_small, has_medium, has_large = _size_bucket_has_gt(gt_norm, ranges)
@@ -183,6 +268,8 @@ def evaluate_coco_dicts(
             "recall_small": 0.0 if has_small else None,
             "recall_medium": 0.0 if has_medium else None,
             "recall_large": 0.0 if has_large else None,
+            "area_ranges_source": ranges_source,
+            "area_ranges": ranges_dict,
             **op_stats,
             "pr_curve": {"recall": [], "precision": []},
         }
@@ -221,6 +308,8 @@ def evaluate_coco_dicts(
         "recall_small": round(recall_small, 6) if recall_small is not None else None,
         "recall_medium": round(recall_medium, 6) if recall_medium is not None else None,
         "recall_large": round(recall_large, 6) if recall_large is not None else None,
+        "area_ranges_source": ranges_source,
+        "area_ranges": ranges_dict,
         **op_stats,
         "pr_curve": {"recall": pr_recall, "precision": pr_precision},
     }
@@ -256,6 +345,7 @@ def evaluate_detector_on_coco(
     dataset_version: str = "synthetic",
     top_n_gallery: int = 10,
     area_ranges: list[list[float]] | None = None,
+    area_ranges_from: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run the unified `Pipeline` over a COCO dataset split and write full eval artifacts.
 
@@ -267,6 +357,15 @@ def evaluate_detector_on_coco(
             "Evaluation on the held-out 'test' split is forbidden before phase P9 freeze. "
             "Use split='val' for all tuning and comparisons."
         )
+    if area_ranges is not None and area_ranges_from is not None:
+        raise ValueError("Specify at most one of `area_ranges` or `area_ranges_from`.")
+
+    area_ranges_meta: dict[str, Any] | None = None
+    resolved_area_ranges = area_ranges
+    resolved_area_source: str | None = None
+    if area_ranges_from is not None:
+        resolved_area_ranges, area_ranges_meta = derive_area_ranges_from_coco(area_ranges_from)
+        resolved_area_source = "derived"
 
     gt_path = Path(coco_gt_path)
     if not gt_path.is_file():
@@ -331,8 +430,11 @@ def evaluate_detector_on_coco(
         gt_coco,
         predictions,
         operating_threshold=eval_cfg.confidence.accept_threshold,
-        area_ranges=area_ranges,
+        area_ranges=resolved_area_ranges,
+        area_ranges_source=resolved_area_source,
     )
+    if area_ranges_meta is not None:
+        metrics["area_ranges_meta"] = area_ranges_meta
     metrics["backend"] = backend_name
     metrics["split"] = split
     metrics["dataset_version"] = dataset_version
@@ -346,7 +448,7 @@ def evaluate_detector_on_coco(
             predictions,
             manifest_path=manifest_path,
             operating_threshold=eval_cfg.confidence.accept_threshold,
-            area_ranges=area_ranges,
+            area_ranges=resolved_area_ranges,
         )
     else:
         metrics["slices"] = {}

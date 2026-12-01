@@ -1,17 +1,15 @@
-"""COCO -> RF-DETR & MMDetection exporters, round-trip importer, and Drive push (P2.6)."""
+"""COCO -> RF-DETR & MMDetection exporters, round-trip importer, and Drive push (P2.6 + P2b)."""
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 import zipfile
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-import cv2
 import yaml
 
 from leafbot.data._io import (
@@ -27,6 +25,13 @@ from leafbot.data.coco_utils import (
     load_coco,
     save_coco,
 )
+from leafbot.data.export_scale import (
+    ScalePlan,
+    compute_dataset_scale_plan,
+    copy_or_scale_image,
+    scale_coco_segmentation,
+    write_scale_factors_json,
+)
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,8 @@ class CocoExportResult:
     num_images: int
     num_negatives: int
     num_boxes: int
+    scale_factor: float = 1.0
+    scale_factors_json: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -58,47 +65,6 @@ def _unique_flat_name(file_name: str) -> str:
     return "__".join(parts)
 
 
-def _copy_or_resize(
-    src_path: Path,
-    dst_path: Path,
-    *,
-    max_long_side: int | None,
-) -> tuple[int, int, int, int]:
-    """Copy or resize image; return `(orig_w, orig_h, out_w, out_h)`."""
-    dst_path.parent.mkdir(parents=True, exist_ok=True)
-    img = cv2.imread(str(src_path), cv2.IMREAD_COLOR)
-    if img is None:
-        raise ValueError(f"Failed to read image: {src_path}")
-    orig_h, orig_w = img.shape[:2]
-    long_side = max(orig_w, orig_h)
-    if max_long_side is None or long_side <= max_long_side:
-        shutil.copy2(src_path, dst_path)
-        return int(orig_w), int(orig_h), int(orig_w), int(orig_h)
-
-    scale = float(max_long_side) / float(long_side)
-    out_w = max(1, int(round(orig_w * scale)))
-    out_h = max(1, int(round(orig_h * scale)))
-    resized = cv2.resize(img, (out_w, out_h), interpolation=cv2.INTER_AREA)
-    if not cv2.imwrite(str(dst_path), resized, [int(cv2.IMWRITE_JPEG_QUALITY), 95]):
-        raise RuntimeError(f"Failed to write resized image: {dst_path}")
-    return int(orig_w), int(orig_h), out_w, out_h
-
-
-def _scale_segmentation(seg: Any, sx: float, sy: float) -> Any:
-    if not isinstance(seg, list):
-        return seg
-    scaled: list[list[float]] = []
-    for poly in seg:
-        if not isinstance(poly, list) or len(poly) < 6:
-            continue
-        pts: list[float] = []
-        for idx in range(0, len(poly), 2):
-            pts.append(round(float(poly[idx]) * sx, 2))
-            pts.append(round(float(poly[idx + 1]) * sy, 2))
-        scaled.append(pts)
-    return scaled
-
-
 def _build_scaled_coco_export(
     coco_or_path: str | Path | dict[str, Any],
     images_dir: str | Path,
@@ -106,11 +72,24 @@ def _build_scaled_coco_export(
     *,
     negative_images: Sequence[str | Path] | None = None,
     max_long_side: int | None = None,
+    scale_to_median_leaf_px: float | None = None,
     description: str = "Leafbot COCO export",
-) -> tuple[dict[str, Any], int, int, int]:
+) -> tuple[
+    dict[str, Any],
+    int,
+    int,
+    int,
+    ScalePlan,
+    Counter[str],
+    Counter[str],
+    list[float],
+    int,
+]:
     coco = load_coco(coco_or_path) if not isinstance(coco_or_path, dict) else coco_or_path
     img_root = Path(images_dir)
     img_out_dir.mkdir(parents=True, exist_ok=True)
+
+    plan = compute_dataset_scale_plan(coco, scale_to_median_leaf_px=scale_to_median_leaf_px)
 
     anns_by_img: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for ann in coco.get("annotations", []):
@@ -122,6 +101,10 @@ def _build_scaled_coco_export(
     next_img_id = 1
     next_ann_id = 1
     written_names: set[str] = set()
+    source_res: Counter[str] = Counter()
+    output_res: Counter[str] = Counter()
+    resulting_short_sides: list[float] = []
+    capped_images = 0
 
     for img_meta in coco.get("images", []):
         rel_name = str(img_meta["file_name"])
@@ -135,11 +118,16 @@ def _build_scaled_coco_export(
 
         flat_name = _unique_flat_name(rel_name)
         dst_img = img_out_dir / flat_name
-        orig_w, orig_h, out_w, out_h = _copy_or_resize(
+        orig_w, orig_h, out_w, out_h, capped = copy_or_scale_image(
             src_img,
             dst_img,
+            scale_factor=plan.factor,
             max_long_side=max_long_side,
         )
+        source_res[f"{orig_w}x{orig_h}"] += 1
+        output_res[f"{out_w}x{out_h}"] += 1
+        if capped:
+            capped_images += 1
         written_names.add(flat_name)
         meta_w = float(img_meta.get("width") or orig_w)
         meta_h = float(img_meta.get("height") or orig_h)
@@ -163,6 +151,7 @@ def _build_scaled_coco_export(
             nbh = round(bh * sy, 2)
             if nbw <= 0.0 or nbh <= 0.0:
                 continue
+            resulting_short_sides.append(min(nbw, nbh))
             new_ann: dict[str, Any] = {
                 "id": next_ann_id,
                 "image_id": next_img_id,
@@ -172,7 +161,13 @@ def _build_scaled_coco_export(
                 "iscrowd": int(ann.get("iscrowd", 0)),
             }
             if ann.get("segmentation"):
-                new_ann["segmentation"] = _scale_segmentation(ann["segmentation"], sx, sy)
+                new_ann["segmentation"] = scale_coco_segmentation(
+                    ann["segmentation"],
+                    sx,
+                    sy,
+                    out_w,
+                    out_h,
+                )
             if ann.get("attributes"):
                 new_ann["attributes"] = dict(ann["attributes"])
             out_coco["annotations"].append(new_ann)
@@ -189,7 +184,12 @@ def _build_scaled_coco_export(
         if flat_name in written_names:
             flat_name = f"neg_{num_negatives:04d}__{neg_path.name}"
         dst_img = img_out_dir / flat_name
-        _, _, out_w, out_h = _copy_or_resize(neg_path, dst_img, max_long_side=max_long_side)
+        _, _, out_w, out_h, _ = copy_or_scale_image(
+            neg_path,
+            dst_img,
+            scale_factor=plan.factor,
+            max_long_side=max_long_side,
+        )
         out_coco["images"].append(
             {
                 "id": next_img_id,
@@ -203,7 +203,17 @@ def _build_scaled_coco_export(
         num_negatives += 1
 
     num_pos_images = len(coco.get("images", []))
-    return out_coco, num_pos_images, num_negatives, len(out_coco["annotations"])
+    return (
+        out_coco,
+        num_pos_images,
+        num_negatives,
+        len(out_coco["annotations"]),
+        plan,
+        source_res,
+        output_res,
+        resulting_short_sides,
+        capped_images,
+    )
 
 
 def export_coco_to_rfdetr(
@@ -214,6 +224,8 @@ def export_coco_to_rfdetr(
     split_name: str = "train",
     negative_images: Sequence[str | Path] | None = None,
     max_long_side: int | None = None,
+    scale_to_median_leaf_px: float | None = None,
+    dataset_name: str | None = None,
 ) -> CocoExportResult:
     """Export canonical COCO JSON into RF-DETR (Roboflow COCO) directory layout.
 
@@ -221,18 +233,45 @@ def export_coco_to_rfdetr(
     Note: RF-DETR uses `valid` for validation by default; `val` is mapped to `valid`.
     """
     rfdetr_split = "valid" if split_name == "val" else split_name
+    ds_label = dataset_name or (
+        Path(coco_or_path).stem if not isinstance(coco_or_path, dict) else rfdetr_split
+    )
     dest = Path(out_dir)
     split_dir = dest / rfdetr_split
 
-    out_coco, num_imgs, num_negs, num_boxes = _build_scaled_coco_export(
+    (
+        out_coco,
+        num_imgs,
+        num_negs,
+        num_boxes,
+        plan,
+        source_res,
+        output_res,
+        resulting_short_sides,
+        capped_images,
+    ) = _build_scaled_coco_export(
         coco_or_path,
         images_dir,
         split_dir,
         negative_images=negative_images,
         max_long_side=max_long_side,
+        scale_to_median_leaf_px=scale_to_median_leaf_px,
         description=f"RF-DETR COCO export ({rfdetr_split})",
     )
     ann_path = save_coco(out_coco, split_dir / "_annotations.coco.json")
+    scale_json: Path | None = None
+    if scale_to_median_leaf_px is not None:
+        scale_json = write_scale_factors_json(
+            dest / "scale_factors.json",
+            dataset_name=ds_label,
+            split_name=rfdetr_split,
+            plan=plan,
+            source_resolutions=source_res,
+            output_resolutions=output_res,
+            resulting_short_sides=resulting_short_sides,
+            max_long_side=max_long_side,
+            capped_images=capped_images,
+        )
     return CocoExportResult(
         fmt="rfdetr",
         out_dir=dest,
@@ -241,6 +280,8 @@ def export_coco_to_rfdetr(
         num_images=num_imgs,
         num_negatives=num_negs,
         num_boxes=num_boxes,
+        scale_factor=plan.factor,
+        scale_factors_json=scale_json,
     )
 
 
@@ -252,20 +293,36 @@ def export_coco_to_mmdet(
     split_name: str = "train",
     negative_images: Sequence[str | Path] | None = None,
     max_long_side: int | None = None,
+    scale_to_median_leaf_px: float | None = None,
+    dataset_name: str | None = None,
 ) -> CocoExportResult:
     """Export canonical COCO JSON into MMDetection CocoDataset directory layout.
 
     Layout: `<out_dir>/images/<split>/` + `<out_dir>/annotations/instances_<split>.json`
     + `mmdet_metainfo.yaml`.
     """
+    ds_label = dataset_name or (
+        Path(coco_or_path).stem if not isinstance(coco_or_path, dict) else split_name
+    )
     dest = Path(out_dir)
     img_split_dir = dest / "images" / split_name
-    out_coco, num_imgs, num_negs, num_boxes = _build_scaled_coco_export(
+    (
+        out_coco,
+        num_imgs,
+        num_negs,
+        num_boxes,
+        plan,
+        source_res,
+        output_res,
+        resulting_short_sides,
+        capped_images,
+    ) = _build_scaled_coco_export(
         coco_or_path,
         images_dir,
         img_split_dir,
         negative_images=negative_images,
         max_long_side=max_long_side,
+        scale_to_median_leaf_px=scale_to_median_leaf_px,
         description=f"MMDetection COCO export ({split_name})",
     )
     ann_path = save_coco(out_coco, dest / "annotations" / f"instances_{split_name}.json")
@@ -281,6 +338,19 @@ def export_coco_to_mmdet(
             sort_keys=False,
         ),
     )
+    scale_json: Path | None = None
+    if scale_to_median_leaf_px is not None:
+        scale_json = write_scale_factors_json(
+            dest / "scale_factors.json",
+            dataset_name=ds_label,
+            split_name=split_name,
+            plan=plan,
+            source_resolutions=source_res,
+            output_resolutions=output_res,
+            resulting_short_sides=resulting_short_sides,
+            max_long_side=max_long_side,
+            capped_images=capped_images,
+        )
     return CocoExportResult(
         fmt="mmdet",
         out_dir=dest,
@@ -289,6 +359,8 @@ def export_coco_to_mmdet(
         num_images=num_imgs,
         num_negatives=num_negs,
         num_boxes=num_boxes,
+        scale_factor=plan.factor,
+        scale_factors_json=scale_json,
     )
 
 

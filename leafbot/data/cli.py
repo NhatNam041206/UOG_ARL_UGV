@@ -29,6 +29,7 @@ from leafbot.data.sample_frames import sample_recording_frames, sample_video_fra
 from leafbot.data.splits import make_splits, verify_splits_dir
 from leafbot.data.stats import (
     compute_inter_annotator_f1,
+    compute_scale_mismatch_warnings,
     discover_coco_datasets,
     write_inventory,
 )
@@ -221,6 +222,8 @@ def stats_cmd(
         f"Inventory written ({len(stats_list)} dataset(s), {total_imgs} images, "
         f"{total_boxes} boxes) -> {written}"
     )
+    for warning in compute_scale_mismatch_warnings(stats_list):
+        typer.echo(warning)
 
 
 @data_app.command("sample")
@@ -394,11 +397,22 @@ def export_cmd(
         int | None,
         typer.Option("--max-long-side", help="Resize images so long side <= N px (e.g. 1280)."),
     ] = None,
+    scale_to_median_leaf_px: Annotated[
+        float | None,
+        typer.Option(
+            "--scale-to-median-leaf-px",
+            help=(
+                "Scale dataset so median leaf short side approaches N px "
+                "(clamped to [0.25, 2.0]; capped by --max-long-side; writes scale_factors.json)."
+            ),
+        ),
+    ] = None,
 ) -> None:
     """Export canonical COCO JSON to YOLO, RF-DETR, and/or MMDetection formats (P2.6)."""
     try:
         neg_list = iter_images(negatives_dir, recursive=True) if negatives_dir is not None else None
         formats = ("yolo", "rfdetr", "mmdet") if fmt == "all" else (fmt,)
+        last_scale_json: Path | None = None
         for target_fmt in formats:
             target_dir = (out / target_fmt) if fmt == "all" else out
             if target_fmt == "yolo":
@@ -410,10 +424,12 @@ def export_cmd(
                     negative_images=neg_list,
                     include_masks=include_masks,
                     max_long_side=max_long_side,
+                    scale_to_median_leaf_px=scale_to_median_leaf_px,
                 )
+                last_scale_json = res_y.scale_factors_json
                 typer.echo(
                     f"[yolo] images={res_y.num_images}, neg={res_y.num_negatives}, "
-                    f"boxes={res_y.num_boxes} -> {res_y.out_dir}"
+                    f"boxes={res_y.num_boxes}, scale={res_y.scale_factor:.4f} -> {res_y.out_dir}"
                 )
             elif target_fmt == "rfdetr":
                 res_r = export_coco_to_rfdetr(
@@ -423,10 +439,13 @@ def export_cmd(
                     split_name=split_name,
                     negative_images=neg_list,
                     max_long_side=max_long_side,
+                    scale_to_median_leaf_px=scale_to_median_leaf_px,
                 )
+                last_scale_json = res_r.scale_factors_json
                 typer.echo(
                     f"[rfdetr] images={res_r.num_images}, neg={res_r.num_negatives}, "
-                    f"boxes={res_r.num_boxes} -> {res_r.annotations_json}"
+                    f"boxes={res_r.num_boxes}, scale={res_r.scale_factor:.4f} "
+                    f"-> {res_r.annotations_json}"
                 )
             elif target_fmt == "mmdet":
                 res_m = export_coco_to_mmdet(
@@ -436,11 +455,17 @@ def export_cmd(
                     split_name=split_name,
                     negative_images=neg_list,
                     max_long_side=max_long_side,
+                    scale_to_median_leaf_px=scale_to_median_leaf_px,
                 )
+                last_scale_json = res_m.scale_factors_json
                 typer.echo(
                     f"[mmdet] images={res_m.num_images}, neg={res_m.num_negatives}, "
-                    f"boxes={res_m.num_boxes} -> {res_m.annotations_json}"
+                    f"boxes={res_m.num_boxes}, scale={res_m.scale_factor:.4f} "
+                    f"-> {res_m.annotations_json}"
                 )
+        if fmt == "all" and last_scale_json is not None and last_scale_json.is_file():
+            top_scale = out / "scale_factors.json"
+            top_scale.write_text(last_scale_json.read_text(encoding="utf-8"), encoding="utf-8")
     except Exception as exc:
         typer.echo(f"Export error: {exc}", err=True)
         raise typer.Exit(code=1) from exc

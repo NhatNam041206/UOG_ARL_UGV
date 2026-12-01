@@ -1,10 +1,10 @@
-"""Dataset inventory recount (`leafbot data stats`, P2.3) and inter-annotator agreement."""
+"""Dataset inventory recount (`leafbot data stats`, P2.3 + P2b-scale) and QA agreement."""
 
 from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,10 +15,28 @@ import numpy as np
 from leafbot.data._io import atomic_write_text, resolve_artifact_root
 from leafbot.data.coco_utils import load_coco
 
+REFERENCE_FRAME_HEIGHT_PX: float = 480.0
+SCALE_QUANTILES: tuple[tuple[str, float], ...] = (
+    ("p5", 5.0),
+    ("p25", 25.0),
+    ("p50", 50.0),
+    ("p75", 75.0),
+    ("p95", 95.0),
+)
+
+
+def _compute_quantiles(values: Sequence[float], *, decimals: int = 4) -> dict[str, float]:
+    if not values:
+        return {label: 0.0 for label, _ in SCALE_QUANTILES}
+    arr = np.asarray(values, dtype=np.float64)
+    return {
+        label: round(float(np.percentile(arr, pct)), decimals) for label, pct in SCALE_QUANTILES
+    }
+
 
 @dataclass(frozen=True)
 class DatasetStats:
-    """Recounted statistics for one canonical COCO dataset."""
+    """Recounted statistics (including resolution and object-scale distributions) for a dataset."""
 
     name: str
     coco_path: str
@@ -38,18 +56,26 @@ class DatasetStats:
     area_p90: float
     area_max: float
     original_classes: dict[str, int]
+    short_side_raw_px_median: float
+    short_side_rel_h_quantiles: dict[str, float]
+    box_height_rel_h_quantiles: dict[str, float]
+    short_side_640x480_px_quantiles: dict[str, float]
 
 
 def compute_dataset_stats(name: str, coco_path: str | Path) -> DatasetStats:
-    """Compute exact image, box, mask, resolution, and box-size statistics from a COCO JSON."""
+    """Compute image, box, mask, resolution histogram, and object-scale stats from COCO JSON."""
     path = Path(coco_path)
     coco = load_coco(path)
     images = coco.get("images", [])
     annotations = coco.get("annotations", [])
 
     resolutions: Counter[str] = Counter()
+    img_heights: dict[int, float] = {}
     for img in images:
-        resolutions[f"{int(img.get('width', 0))}x{int(img.get('height', 0))}"] += 1
+        w = int(img.get("width", 0))
+        h = int(img.get("height", 0))
+        resolutions[f"{w}x{h}"] += 1
+        img_heights[int(img["id"])] = float(h)
 
     annotated_image_ids: set[int] = set()
     num_masks = 0
@@ -62,8 +88,18 @@ def compute_dataset_stats(name: str, coco_path: str | Path) -> DatasetStats:
     )
     orig_classes: Counter[str] = Counter()
 
+    active_short_sides_raw: list[float] = []
+    active_short_rel_h: list[float] = []
+    active_height_rel_h: list[float] = []
+    active_short_eq480: list[float] = []
+    all_short_sides_raw: list[float] = []
+    all_short_rel_h: list[float] = []
+    all_height_rel_h: list[float] = []
+    all_short_eq480: list[float] = []
+
     for ann in annotations:
-        annotated_image_ids.add(int(ann["image_id"]))
+        img_id = int(ann["image_id"])
+        annotated_image_ids.add(img_id)
         bbox = ann.get("bbox", [0.0, 0.0, 0.0, 0.0])
         bw = float(bbox[2])
         bh = float(bbox[3])
@@ -90,13 +126,40 @@ def compute_dataset_stats(name: str, coco_path: str | Path) -> DatasetStats:
         seg = ann.get("segmentation")
         if seg:
             num_masks += 1
-        if int(ann.get("ignore", 0)) != 0:
+        is_ignored = int(ann.get("ignore", 0)) != 0
+        if is_ignored:
             num_ignore += 1
         if bool(ann.get("truncated", False)):
             num_truncated += 1
 
         orig_cls = str((ann.get("attributes") or {}).get("original_class", "leaf"))
         orig_classes[orig_cls] += 1
+
+        img_h = img_heights.get(img_id, 0.0)
+        if img_h > 0.0 and bw > 0.0 and bh > 0.0:
+            scale_480 = REFERENCE_FRAME_HEIGHT_PX / img_h
+            s_rel = short_side / img_h
+            h_rel = bh / img_h
+            s_eq = short_side * scale_480
+            all_short_sides_raw.append(short_side)
+            all_short_rel_h.append(s_rel)
+            all_height_rel_h.append(h_rel)
+            all_short_eq480.append(s_eq)
+            if not is_ignored:
+                active_short_sides_raw.append(short_side)
+                active_short_rel_h.append(s_rel)
+                active_height_rel_h.append(h_rel)
+                active_short_eq480.append(s_eq)
+
+    use_raw = active_short_sides_raw if active_short_sides_raw else all_short_sides_raw
+    use_s_rel = active_short_rel_h if active_short_rel_h else all_short_rel_h
+    use_h_rel = active_height_rel_h if active_height_rel_h else all_height_rel_h
+    use_s_eq = active_short_eq480 if active_short_eq480 else all_short_eq480
+
+    short_side_raw_median = round(float(np.median(use_raw)), 2) if use_raw else 0.0
+    short_side_rel_q = _compute_quantiles(use_s_rel, decimals=4)
+    box_height_rel_q = _compute_quantiles(use_h_rel, decimals=4)
+    short_side_eq480_q = _compute_quantiles(use_s_eq, decimals=2)
 
     if areas:
         arr = np.asarray(areas, dtype=np.float64)
@@ -129,7 +192,38 @@ def compute_dataset_stats(name: str, coco_path: str | Path) -> DatasetStats:
         area_p90=area_p90,
         area_max=area_max,
         original_classes=dict(orig_classes.most_common(20)),
+        short_side_raw_px_median=short_side_raw_median,
+        short_side_rel_h_quantiles=short_side_rel_q,
+        box_height_rel_h_quantiles=box_height_rel_q,
+        short_side_640x480_px_quantiles=short_side_eq480_q,
     )
+
+
+def compute_scale_mismatch_warnings(
+    stats_list: Sequence[DatasetStats],
+    *,
+    ratio_threshold: float = 2.0,
+) -> list[str]:
+    """Emit one-line warnings when two datasets differ >`ratio_threshold`x in 640x480 median."""
+    warnings: list[str] = []
+    valid = [
+        st for st in stats_list if float(st.short_side_640x480_px_quantiles.get("p50", 0.0)) > 0.0
+    ]
+    for i in range(len(valid)):
+        for j in range(i + 1, len(valid)):
+            a = valid[i]
+            b = valid[j]
+            ma = float(a.short_side_640x480_px_quantiles["p50"])
+            mb = float(b.short_side_640x480_px_quantiles["p50"])
+            hi, hi_m, lo, lo_m = (a, ma, b, mb) if ma >= mb else (b, mb, a, ma)
+            ratio = hi_m / lo_m
+            if ratio > ratio_threshold:
+                warnings.append(
+                    f"WARNING: Scale mismatch (>{ratio_threshold:.1f}x) between '{hi.name}' "
+                    f"(median {hi_m:.1f} px @ 640x480-eq) and '{lo.name}' "
+                    f"(median {lo_m:.1f} px @ 640x480-eq): ratio={ratio:.2f}x."
+                )
+    return warnings
 
 
 def discover_coco_datasets(data_dir: str | Path) -> dict[str, Path]:
@@ -158,22 +252,38 @@ def discover_coco_datasets(data_dir: str | Path) -> dict[str, Path]:
     return found
 
 
+def _fmt_quantiles(q: Mapping[str, float], *, fmt: str) -> str:
+    return " / ".join(format(float(q.get(k, 0.0)), fmt) for k, _ in SCALE_QUANTILES)
+
+
 def render_inventory_markdown(stats_list: list[DatasetStats]) -> str:
-    """Format `INVENTORY.md` summarizing recounted dataset numbers, sizes, and resolutions."""
+    """Format `INVENTORY.md` with counts, resolution histograms, scale quantiles, and warnings."""
     utc_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    warnings = compute_scale_mismatch_warnings(stats_list)
     lines = [
         "# Leafbot Dataset Inventory",
         "",
         f"> Generated automatically by `leafbot data stats` at {utc_iso}.",
         "",
-        "## Summary",
-        "",
-        (
-            "| Dataset | Images | Annotated | Empty/Neg | Boxes | Masks | Ignore | Truncated | "
-            "Small (<32^2) | Medium | Large (>=96^2) | Top Resolution |"
-        ),
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
+
+    if warnings:
+        lines.extend(["## Scale Mismatch Warnings", ""])
+        for msg in warnings:
+            lines.append(f"- {msg}")
+        lines.append("")
+
+    lines.extend(
+        [
+            "## Summary",
+            "",
+            (
+                "| Dataset | Images | Annotated | Empty/Neg | Boxes | Masks | Ignore | Truncated | "
+                "Small (<32^2) | Medium | Large (>=96^2) | Top Resolution |"
+            ),
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+        ]
+    )
     total_imgs = total_ann_imgs = total_empty = total_boxes = total_masks = 0
     total_ignore = total_trunc = total_small = total_med = total_large = 0
 
@@ -204,8 +314,30 @@ def render_inventory_markdown(stats_list: list[DatasetStats]) -> str:
         f"**{total_small}** | **{total_med}** | **{total_large}** | - |"
     )
 
-    lines.extend(["", "## Box Area & Resolution Breakdown", ""])
+    lines.extend(
+        [
+            "",
+            "## Image Resolution & Object Scale (640x480-Equivalent)",
+            "",
+            (
+                "| Dataset | Raw Median Short Side (px) | Short Side / H (p5/p25/p50/p75/p95) | "
+                "Box Height / H (p5/p25/p50/p75/p95) | "
+                "Short Side @ 640x480-eq px (p5/p25/p50/p75/p95) |"
+            ),
+            "|---|---:|---|---|---|",
+        ]
+    )
     for st in stats_list:
+        lines.append(
+            f"| {st.name} | {st.short_side_raw_px_median:.2f} | "
+            f"`{_fmt_quantiles(st.short_side_rel_h_quantiles, fmt='.3f')}` | "
+            f"`{_fmt_quantiles(st.box_height_rel_h_quantiles, fmt='.3f')}` | "
+            f"`{_fmt_quantiles(st.short_side_640x480_px_quantiles, fmt='.1f')}` |"
+        )
+
+    lines.extend(["", "## Box Area & Resolution Histogram Breakdown", ""])
+    for st in stats_list:
+        res_hist = sorted(st.resolutions.items(), key=lambda kv: (-kv[1], kv[0]))
         lines.extend(
             [
                 f"### {st.name}",
@@ -215,14 +347,18 @@ def render_inventory_markdown(stats_list: list[DatasetStats]) -> str:
                     f"mean={st.area_mean}, p90={st.area_p90}, max={st.area_max}"
                 ),
                 (
-                    "- Short-side buckets: "
+                    "- Short-side buckets (raw px): "
                     + ", ".join(f"`{k}`: {v}" for k, v in st.short_side_buckets.items())
                 ),
                 (
-                    "- Resolutions: "
-                    + (
-                        ", ".join(f"`{res}` ({cnt})" for res, cnt in st.resolutions.items())
-                        or "none"
+                    "- Resolution histogram (`WxH`: count): "
+                    + (", ".join(f"`{res}` ({cnt})" for res, cnt in res_hist) or "none")
+                ),
+                (
+                    "- Short side @ 640x480-eq (px, scale=480/H): "
+                    + ", ".join(
+                        f"{k}={st.short_side_640x480_px_quantiles.get(k, 0.0):.2f}"
+                        for k, _ in SCALE_QUANTILES
                     )
                 ),
                 "",
@@ -241,6 +377,7 @@ def write_inventory(
 ) -> tuple[list[DatasetStats], Path]:
     """Recount every dataset and write `$ARTIFACT_ROOT/data/INVENTORY.md` (+ optional doc copy)."""
     stats_list = [compute_dataset_stats(name, path) for name, path in sorted(datasets.items())]
+    warnings = compute_scale_mismatch_warnings(stats_list)
     markdown = render_inventory_markdown(stats_list)
 
     if out_path is not None:
@@ -252,7 +389,11 @@ def write_inventory(
     if doc_copy_path is not None:
         atomic_write_text(doc_copy_path, markdown)
     if json_out_path is not None:
-        payload = [asdict(st) for st in stats_list]
+        payload = {
+            "reference_height_px": int(REFERENCE_FRAME_HEIGHT_PX),
+            "datasets": [asdict(st) for st in stats_list],
+            "scale_warnings": warnings,
+        }
         atomic_write_text(json_out_path, json.dumps(payload, indent=2) + "\n")
     return stats_list, primary_out
 
