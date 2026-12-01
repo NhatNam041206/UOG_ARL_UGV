@@ -19,4 +19,4 @@ Instructions for the agents working in this repository (AGY implements, Claude r
 - Claude reviews every phase handoff; fix its numbered list before moving on (max 3 rounds).
 - Do not commit, push, open PRs, or merge without explicit approval from the boss.
 - End each phase with a handoff report in docs/superpowers/handoffs/<YYYY-MM-DD>-<phase>/report.md using the template in the plan. List deviations instead of silently changing the design.
-- Current phase: P9b (follow-ups after the P9 merge). All earlier phases are merged into main. (Update this line at each handoff.)
+- Current phase: P0 to P9b are merged into main and approved. What is left needs the boss: real data, Colab, GPU stack, freeze approval, field run. (Update this line at each handoff.)
