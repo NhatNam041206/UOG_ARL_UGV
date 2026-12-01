@@ -25,6 +25,7 @@ from leafbot.freeze.freeze import (
     FreezeRefused,
     build_freeze_doc,
     compute_freeze_hash,
+    git_state,
     verify_freeze,
     write_freeze,
 )
@@ -77,7 +78,8 @@ def test_freeze_records_every_required_field_and_verifies(tmp_path: Path) -> Non
     assert doc["pipeline"]["config_hash"] == config_hash(PipelineConfig.model_validate({}))
     assert doc["library_versions"]["python"]
     assert doc["hardware"]["platform"]
-    assert doc["git"]["dirty"] is True and doc["git"]["allow_dirty"] is True
+    # The recorded flag must match the tree the test runs in (clean in a clean clone).
+    assert doc["git"]["dirty"] is git_state()[1] and doc["git"]["allow_dirty"] is True
     report = verify_freeze(path)
     assert report.ok, [c.detail for c in report.mismatches]
 

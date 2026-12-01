@@ -116,6 +116,31 @@ def _assert_timings(timings_ms: dict[str, float]) -> None:
         raise AssertionError(f"Missing stage timings: {missing}")
 
 
+def kill_process_tree(proc: subprocess.Popen[Any], *, timeout_s: float = 15.0) -> None:
+    """Kill `proc` and all of its descendants, and wait until every one of them has exited.
+
+    On Windows a venv's `python.exe` is a launcher that starts the real interpreter as a child.
+    Killing only the launcher leaves the child running, and the child still holds the log file
+    open, so the file cannot be removed. Children are collected before the parent is killed,
+    because once the parent is gone its children are re-parented and can no longer be found.
+    """
+    import psutil
+
+    children: list[psutil.Process] = []
+    with contextlib.suppress(psutil.NoSuchProcess):
+        children = psutil.Process(proc.pid).children(recursive=True)
+    for child in children:
+        with contextlib.suppress(psutil.NoSuchProcess):
+            child.kill()
+    with contextlib.suppress(psutil.NoSuchProcess):
+        proc.kill()
+    proc.wait(timeout=timeout_s)
+    _, alive = psutil.wait_procs(children, timeout=timeout_s)
+    if alive:
+        pids = [p.pid for p in alive]
+        raise RuntimeError(f"Processes still alive after kill, log file would stay locked: {pids}")
+
+
 def run_subprocess_kill_and_resume(
     train_cfg: TrainRunConfig,
     store: ArtifactStore,
@@ -176,8 +201,7 @@ def run_subprocess_kill_and_resume(
                 ):
                     killed_at_epoch = state.epoch
                     if proc.poll() is None:
-                        proc.kill()
-                        proc.wait(timeout=15)
+                        kill_process_tree(proc)
                         killed = True
                     break
                 if proc.poll() is not None:
@@ -192,16 +216,14 @@ def run_subprocess_kill_and_resume(
                     break
                 time.sleep(poll_interval_s)
             else:
-                proc.kill()
-                proc.wait(timeout=15)
+                kill_process_tree(proc)
                 raise TimeoutError(
                     f"Timed out waiting for epoch {interrupt_after_epoch} in subprocess "
                     f"for {run_id}."
                 )
         finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait(timeout=15)
+            # Also kills children left behind by a launcher that already exited.
+            kill_process_tree(proc)
             cfg_path.unlink(missing_ok=True)
     log_path.unlink(missing_ok=True)
 

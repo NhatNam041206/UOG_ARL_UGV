@@ -5,11 +5,12 @@ Leaf detection, evaluation, Colab training, and an offline edge web app for Leaf
 - **Design specification:** [docs/plans/leaf-detection-pipeline-plan.md](docs/plans/leaf-detection-pipeline-plan.md)
 - **Build order:** [docs/plans/agy-implementation-plan.md](docs/plans/agy-implementation-plan.md)
 - **Setup (Colab and laptop):** [docs/SETUP.md](docs/SETUP.md)
+- **Edge deployment (P7: ONNX, TensorRT, real-time runner, MQTT):** [docs/DEPLOY_EDGE.md](docs/DEPLOY_EDGE.md)
 - **Freeze and final test (P9):** [docs/FREEZE.md](docs/FREEZE.md)
 - **Troubleshooting:** [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
 - **Reproduce the checks from a clean clone:** [docs/REPRODUCE.md](docs/REPRODUCE.md)
 
-> **Status:** The core pipeline, evaluation harness, training code, and web app are in place. P7 (TensorRT and MQTT) is still in progress: `leafbot/export/trt_build.py`, `leafbot/detectors/trt_det.py`, and the MQTT sink are stubs. P9 (freeze, final-test harness, handover) is built and tested on synthetic data. The real final test and the field run are **not done**: they need the locked local test split, an approved freeze, and the robot (see [docs/FIELD_RUN_CHECKLIST.md](docs/FIELD_RUN_CHECKLIST.md)).
+> **Status:** Phases P0 to P9 are merged into `main`. Implemented: the pipeline, evaluation harness, Colab training code, web app, ONNX export, TensorRT backend with fallback, real-time runner, MQTT sink, and the freeze and final-test harness. Blocked on this machine (see [docs/DEPLOY_EDGE.md](docs/DEPLOY_EDGE.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)): the TensorRT engine build (the `tensorrt` package is not installed), the real Mosquitto check, the camera, and the real final test and field run (they need the locked test split, an approved freeze, and the robot; see [docs/FIELD_RUN_CHECKLIST.md](docs/FIELD_RUN_CHECKLIST.md)).
 
 ---
 
@@ -22,6 +23,14 @@ Requires **Python 3.11**. Use the extras that match the job (see [docs/SETUP.md]
 ```bash
 pip install -e ".[train,web,dev]"
 ```
+
+For a reproducible install that matches the reviewed results, pin the versions with the constraints file at the repository root:
+
+```bash
+pip install -e ".[train,web,dev]" -c constraints.txt
+```
+
+The plain command resolves the newest versions allowed by the ranges in `pyproject.toml`. Those versions were not the ones used for the reviewed numbers, so compare `library_versions` in `run.json` before comparing results. See [docs/REPRODUCE.md](docs/REPRODUCE.md).
 
 `train` pulls in PyTorch and Ultralytics (needed by the smoke test), `web` the FastAPI app, `dev` pytest and ruff.
 

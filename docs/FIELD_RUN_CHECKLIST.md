@@ -25,7 +25,7 @@ Before the run, the boss should confirm: the freeze verifies (`leafbot freeze ve
 3. Source: `camera:0` (or the device index that the OS reports). Model: the frozen model. Press **Start**. Confirm the overlay appears and the FPS and latency fill in.
 4. Press **Start Recording**. The banner shows the recording directory (`ARTIFACT_ROOT/recordings/<session>/`). Write the session name in the field log.
 
-Note: the MQTT sink is not implemented (P7.4), so the motion module is not connected during this run. The robot's motion must be controlled as it is today, with no vision input over MQTT.
+Note: the MQTT sink is implemented (P7.4, `docs/DEPLOY_EDGE.md`, section 5) and is tested against an in-process broker. The real Mosquitto check is BLOCKED on the laptop (`mosquitto_sub` is not installed), and the motion module's subscription has not been tested. Decide before the run whether the motion module receives vision output; if not, control the robot as it is today and leave the MQTT sink off.
 
 ## 3. During the run (per segment, write in the field log)
 

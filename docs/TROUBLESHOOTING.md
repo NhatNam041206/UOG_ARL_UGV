@@ -1,6 +1,8 @@
 # Troubleshooting
 
-Each entry says where the behaviour comes from. **"Not yet observed"** means the path is in the repository but has not been run on the real hardware or data yet. Do not treat those entries as verified fixes.
+Each entry says where its behaviour comes from. "**Not yet observed**" means the code path exists and has been tested, but has not been run on the real hardware or with real data. "**BLOCKED here**" means the step was run on this machine and stopped on a missing requirement, with the actual message given.
+
+Edge deployment details (ONNX export, TensorRT, the real-time runner, MQTT) are in [DEPLOY_EDGE.md](DEPLOY_EDGE.md). This file only lists symptoms and fixes.
 
 ## Camera not found
 
@@ -9,31 +11,44 @@ Each entry says where the behaviour comes from. **"Not yet observed"** means the
   1. The device index in the source (`camera:0`) or `configs/cameras/*.yaml` (`device: 0`) matches the camera the OS reports.
   2. No other program holds the camera (browser tab, OBS, another `leafbot` process). The web app's Live page holds it while a session runs; press **Stop** first (`POST /api/live/stop`).
   3. Test the pipeline with a recorded clip (`video:<path>`) to separate pipeline problems from hardware problems.
-- **Status:** The message is in code. Camera capture itself is **not yet observed** on the laptop; the camera has not been tested in this repository.
+- **Status:** **Not yet observed.** No camera has been used with this repository.
 
 ## CUDA out of memory (4 GB laptop GPU)
 
 - **Design:** one model is resident at a time. Image inference, a video job, and a live session share one model slot. A second request gets HTTP 409 and names the holder (`docs/WEB_APP.md`, section 4).
 - **Checks:** stop the live session before starting a video job or Compare. Prefer smaller models or input sizes, and turn off TTA (`tta: false`).
-- **Status:** the slot and cache-release code is in place and tested with a synthetic model. **Not yet observed** on the 4 GB GPU, because no GPU run has been made in this repository.
+- **Status:** **Not yet observed** on the 4 GB GPU. The slot and cache-release code is tested with a synthetic model. Torch in this environment is the CPU build (`torch.cuda.is_available()` is False), so no GPU run has been made here.
 
 ## Low FPS
 
-- **Measure first.** The Live page shows per-stage latency (`timings_ms`) and `dropped_frames`. `leafbot eval bench` reports `fps`, `p50_ms`, `p95_ms`, and `dropped_frames` (laptop protocol only; it refuses Colab unless `--allow-cloud` is given).
+- **Measure first.** The Live page shows per-stage latency (`timings_ms`) and `dropped_frames`. Two benchmarks exist:
+  - `leafbot eval bench`: the plan's sync protocol (50 warm-up and 500 timed frames). It refuses Colab unless `--allow-cloud` is given.
+  - `leafbot runtime bench --config <yaml> --source-fps <fps>`: paces a clip at a camera-like rate and reports end-to-end latency and dropped frames (`DEPLOY_EDGE.md`, section 4).
 - **Dropped frames on file playback:** realtime mode reads a file as fast as possible unless `source.pace: true` is set. The smoke test shows this (`pipeline_video_realtime: processed=2, dropped=13`, unpaced). Use `pace: true` (and `pace_speed`) to play files at their own frame rate.
 - **Reduce cost:** preprocessing (for example Retinex or NL-means), tiling ROI, and TTA each add per-frame time. Remove them one at a time and re-measure.
-- **Power:** keep the laptop plugged in with the high-performance power plan (`docs/WEB_APP.md`).
-- **Status:** the counters and bench are in code and tested. The 10 FPS target has **not been measured** on the laptop.
+- **Power:** keep the laptop plugged in with the best-performance power mode, and record it by hand in the run folder (`DEPLOY_EDGE.md`, section 4d).
+- **Status:** the counters and both benchmarks are implemented and tested. The 10 FPS target has **not been met** on this machine: a CPU run reached 3.3 to 3.6 FPS (`DEPLOY_EDGE.md`, section 4c). The GPU measurement is **not yet observed**.
 
-## TensorRT build errors
+## TensorRT engine build
 
-- **Status:** **Not implemented in this repository yet.** `leafbot/export/trt_build.py` and `leafbot/detectors/trt_det.py` are placeholders with no build or inference code. The web app's weight order (TensorRT engine if present, then ONNX, then `best.pt`) falls back when no engine exists.
-- **Plan:** engines are built on the laptop from the synced ONNX, never on Colab, because they depend on the GPU and driver (`docs/plans/leaf-detection-pipeline-plan.md`, section 7). When the backend lands, record the TensorRT and driver versions in `run.json`.
+- **Implemented:** `leafbot export trt` builds an FP16 engine, and the `trt` detector runs it. The detector falls back to ONNX Runtime CUDA, then ONNX Runtime CPU, and records why each stage was skipped in `info()["engine"]["attempts"]` (`DEPLOY_EDGE.md`, sections 2 and 3).
+- **BLOCKED here:** the build stops on this machine with
+  ```
+  BLOCKED: TensorRT engine build is BLOCKED: the 'tensorrt' package is not installed on this machine. Build on the RTX laptop with the [trt] extra.
+  ```
+  (exit code 2, executed). The GPU is present (`NVIDIA GeForce RTX 3050 Ti Laptop GPU`). A CUDA Toolkit 12.1 directory is on PATH, but torch is the CPU build and `tensorrt` is not installed.
+- **Fix on the RTX laptop:** install the `[trt]` extra (`onnxruntime-gpu`, `tensorrt>=10`, and a CUDA build of torch), then run `leafbot export trt --onnx <onnx> --engine <engine>` there. Engines depend on the GPU and driver, so build them on the laptop only, never on Colab. The build writes `<engine>.build.json` with the sha256 of the engine and of the ONNX file.
+- **Status:** the TensorRT inference path has **not been executed**, because it needs TensorRT and CUDA. Its fallback chain has been executed on this machine (CPU is the selected stage).
 
 ## MQTT not connecting
 
-- **Status:** **Not implemented yet.** `MqttSink.write` raises `NotImplementedError("MqttSink is implemented in phase P7.4.")` (`leafbot/sinks/mqtt.py`). Do not configure an `mqtt` sink until P7.4 lands.
-- **Config fields that exist:** `host` (default `localhost`), `port` (default `1883`), `topic` (default `leafbot/vision/leaves`).
+- **Implemented:** the `mqtt` sink publishes the schema-1 record to `leafbot/vision/leaves` (configurable). Config fields and defaults (`leafbot/sinks/mqtt.py`): `host` (`localhost`), `port` (`1883`), `topic`, `qos` (`0` or `1`), `queue_size` (`256`), `keepalive_s` (`30`), `reconnect_min_s` (`0.5`), `reconnect_max_s` (`5.0`), `client_id`, `username`, `password_env` (name of an environment variable that holds the password).
+- **Behaviour when the broker is down:** publishing never blocks the pipeline. Records wait in a bounded queue; when it is full the oldest record is dropped and counted. The sink reconnects with delays between `reconnect_min_s` and `reconnect_max_s`, and sends the queued records after reconnecting.
+- **Checks:**
+  1. Is the broker running and reachable from the laptop (`host`, `port`)? Check the firewall for the port.
+  2. QoS 0 has no replay: a subscriber must be subscribed before records are published, or it will not receive them.
+  3. The in-process broker tests (`tests/unit/test_p7_mqtt.py`) cover publish, reconnect with queued delivery, and the dead-broker case. They run without a network broker.
+- **BLOCKED here:** the real Mosquitto check. `mosquitto_sub` is not installed (`which mosquitto_sub`: not found). To run it, install Mosquitto, start it, then run `mosquitto_sub -h localhost -t leafbot/vision/leaves -v` while `leafbot run` publishes to the same broker.
 
 ## Final test and freeze refusals
 
@@ -43,4 +58,5 @@ Each entry says where the behaviour comes from. **"Not yet observed"** means the
 
 - **`ARTIFACT_ROOT is not set`:** set the environment variable to the synced `MyDrive/leafbot` folder, or pass `--artifact-root` (`leafbot/storage.py`).
 - **`No eligible trained models in registry/models.yaml`:** the registry has no entry with `status: done` and non-empty validation metrics. Run `leafbot models list --only-done`, and sync again with `leafbot models sync`.
+- **`No registered models found in ...`** from `leafbot models list`: the registry file does not exist yet under the artifact root. This is expected on a fresh clone.
 - **Bench refuses on Colab:** `leafbot eval bench` refuses on Google Colab unless `--allow-cloud` is given. Latency is measured on the laptop only.
