@@ -17,6 +17,8 @@ import cv2
 
 from leafbot.core.config import PipelineConfig
 from leafbot.core.pipeline import Pipeline
+from leafbot.eval.coco_eval import evaluate_detector_on_coco
+from leafbot.eval.compare import compare_runs
 from leafbot.sources.recorder import record_source
 from leafbot.sources.replay import ReplaySource, ReplaySourceConfig
 from leafbot.sources.video import VideoSource, VideoSourceConfig
@@ -186,6 +188,65 @@ def run_smoke(level: Literal["cpu", "colab"] = "cpu") -> list[SmokeStepResult]:
                 name="recorder_replay",
                 passed=True,
                 detail=f"frames={len(replayed)}, timestamps_exact=True",
+            )
+        )
+
+        # 7. Classical baseline detector (P3.1) on synthetic 5 s video
+        c0_cfg = PipelineConfig.model_validate(
+            {
+                "source": {"type": "video", "path": str(synth.video_path), "max_frames": 20},
+                "detector": {"type": "classical_exg", "variant": "exg_otsu"},
+                "sinks": [],
+                "mode": "sync",
+            }
+        )
+        c0_results = Pipeline(c0_cfg).run()
+        assert len(c0_results) == 20
+        _assert_timings(c0_results[-1].timings_ms)
+        total_c0_dets = sum(len(r.detections) for r in c0_results)
+        assert total_c0_dets > 0
+        steps.append(
+            SmokeStepResult(
+                name="classical_baseline",
+                passed=True,
+                detail=f"frames={len(c0_results)}, total_dets={total_c0_dets}",
+            )
+        )
+
+        # 8. COCO evaluation, negatives, run.json, gallery, and leaderboard (P3.2-P3.6)
+        eval_dir = tmp_root / "runs" / "eval" / "smoke_c0"
+        eval_cfg = PipelineConfig.model_validate(
+            {
+                "detector": {"type": "classical_exg", "variant": "exg_otsu"},
+                "sinks": [],
+            }
+        )
+        eval_metrics = evaluate_detector_on_coco(
+            eval_cfg,
+            synth.coco_val,
+            synth.root / "images",
+            eval_dir,
+            split="val",
+            negatives_dir=synth.root / "images" / "negatives",
+            dataset_version="synth_smoke",
+            top_n_gallery=3,
+        )
+        assert (eval_dir / "run.json").is_file()
+        assert (eval_dir / "metrics.json").is_file()
+        assert (eval_dir / "detections.json").is_file()
+        assert (eval_dir / "pr_curve.png").is_file()
+        assert (eval_dir / "failures" / "index.json").is_file()
+        lb_md = tmp_root / "reports" / "leaderboard.md"
+        lb_rows = compare_runs([eval_dir / "metrics.json"], out_md=lb_md)
+        assert len(lb_rows) == 1 and lb_md.is_file() and lb_md.with_suffix(".csv").is_file()
+        steps.append(
+            SmokeStepResult(
+                name="coco_eval_and_compare",
+                passed=True,
+                detail=(
+                    f"mAP@0.5={eval_metrics['map_50']:.4f}, "
+                    f"neg_fp_img={eval_metrics['negatives']['fp_per_image']:.3f}, rows=1"
+                ),
             )
         )
 
