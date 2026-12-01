@@ -66,9 +66,12 @@ def test_bundle_from_head_has_prefix_no_git_no_data_and_matching_sums(tmp_path: 
         == (REPO / "notebooks" / "leafbot_colab_train_eda.ipynb").read_bytes()
     )
 
-    sums = dict(
-        (line.split()[1], line.split()[0]) for line in info["sha256sums"].read_text().splitlines()
-    )
+    sums = {
+        name.lstrip("*"): digest
+        for digest, name in (
+            line.split(" ", 1) for line in info["sha256sums"].read_text().splitlines()
+        )
+    }
     for path in (info["zip"], info["notebook"]):
         assert sums[path.name] == hashlib.sha256(path.read_bytes()).hexdigest()
     readme = info["readme"].read_text(encoding="utf-8")
@@ -115,3 +118,57 @@ def test_cli_main_prints_paths_and_returns_zero(
     assert code == 0
     assert "leafbot-colab.zip" in out and "entries in zip" in out
     assert subprocess.run(["git", "--version"], capture_output=True).returncode == 0
+
+
+def _sha256sum_check(sums: Path) -> list[tuple[str, bool]]:
+    """Independent re-implementation of `sha256sum -c` for this file (does not use leafbot code).
+
+    Each line must be `<64 lowercase hex> *<name>` (binary mode) or `<64 hex>  <name>` (text mode),
+    with LF line endings only. The named file is resolved next to SHA256SUMS and re-hashed.
+    """
+    import re
+
+    raw = sums.read_bytes()
+    assert b"\r" not in raw, "SHA256SUMS must use LF line endings only"
+    results: list[tuple[str, bool]] = []
+    for line in raw.decode("utf-8").split("\n"):
+        if not line:
+            continue
+        match = re.fullmatch(r"([0-9a-f]{64}) [ *](.+)", line)
+        assert match, f"malformed checksum line: {line!r}"
+        digest, name = match.groups()
+        target = sums.parent / name
+        actual = hashlib.sha256(target.read_bytes()).hexdigest() if target.is_file() else None
+        results.append((name, actual == digest))
+    return results
+
+
+def test_sha256sums_has_no_carriage_return_and_verifies_like_sha256sum(tmp_path: Path) -> None:
+    repo = _repo_with_commit(tmp_path)
+    info = bundle.build_bundle(repo, tmp_path / "dist")
+    sums = info["sha256sums"]
+    assert b"\r" not in sums.read_bytes()
+    assert b"\r" not in info["readme"].read_bytes()
+    checked = _sha256sum_check(sums)
+    assert [name for name, _ in checked] == [info["zip"].name, info["notebook"].name]
+    assert all(ok for _, ok in checked), checked
+    assert sums.read_bytes().splitlines()[0].split(b" ", 1)[1].startswith(b"*leafbot-colab.zip")
+
+
+def test_independent_checker_detects_a_changed_file(tmp_path: Path) -> None:
+    repo = _repo_with_commit(tmp_path)
+    info = bundle.build_bundle(repo, tmp_path / "dist")
+    info["notebook"].write_bytes(info["notebook"].read_bytes() + b"\n")
+    results = dict(_sha256sum_check(info["sha256sums"]))
+    assert results[info["zip"].name] is True
+    assert results[info["notebook"].name] is False
+
+
+def test_python_checker_accepts_the_written_sums_unchanged(tmp_path: Path) -> None:
+    """The existing checker in leafbot/data/colab.py reads the new format, unchanged."""
+    from leafbot.data.colab import verify_bundle_sha
+
+    repo = _repo_with_commit(tmp_path)
+    info = bundle.build_bundle(repo, tmp_path / "dist")
+    status = verify_bundle_sha(info["zip"], info["sha256sums"])
+    assert status == "verified against SHA256SUMS"

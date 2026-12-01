@@ -24,3 +24,7 @@ Reviewer: Claude. Subject: `fix-01.md` and the worktree (base `b2c3d7e`). The im
 ## 4. Decision
 
 APPROVED. Commit on `phase/colab`, merge into `main`, build the bundle from the commit.
+
+## 5. Addendum (fix-02, line endings)
+
+Claude found that the first built `SHA256SUMS` had CRLF line endings, so `sha256sum -c` failed on Linux (the hashes were correct). `fix-02.md` writes `SHA256SUMS` and `README_COLAB.txt` with LF and the `<hash> *<name>` format. Claude re-ran ruff, the 32 bundle, glue and notebook tests (pass), and verifies the rebuilt bundle with the real `sha256sum -c` (section below in the log of the final build). APPROVED.

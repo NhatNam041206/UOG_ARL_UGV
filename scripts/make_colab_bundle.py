@@ -115,11 +115,15 @@ def build_bundle(repo: Path, out_dir: Path, *, allow_dirty: bool = False) -> dic
     notebook_path.write_bytes(notebook_bytes)
 
     readme_path = out_dir / "README_COLAB.txt"
-    readme_path.write_text(_readme(state, zip_path, notebook_path, allow_dirty), encoding="utf-8")
+    readme_path.write_text(
+        _readme(state, zip_path, notebook_path, allow_dirty), encoding="utf-8", newline="\n"
+    )
 
     sums = out_dir / "SHA256SUMS"
-    lines = [f"{_sha256(p)}  {p.name}" for p in (zip_path, notebook_path)]
-    sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Binary-mode line format ("<hash> *<name>"), LF line endings: sha256sum -c reads it on
+    # Colab. Written with newline="\n" so Windows does not add CRLF.
+    lines = [f"{_sha256(p)} *{p.name}" for p in (zip_path, notebook_path)]
+    sums.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     return {
         "head": state["head"],
         "dirty": state["dirty"],
