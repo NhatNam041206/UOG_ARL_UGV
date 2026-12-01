@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Literal
 
 import cv2
+from pydantic import Field
 
 from leafbot.core.config import StrictConfig
 from leafbot.core.registry import SOURCES
 from leafbot.core.types import Frame
+from leafbot.sources.pacing import FramePacer
 
 
 class ReplaySourceConfig(StrictConfig):
@@ -22,6 +24,8 @@ class ReplaySourceConfig(StrictConfig):
     session_id: str | None = None
     camera_id: str | None = None
     max_frames: int | None = None
+    pace: bool = False
+    pace_speed: float = Field(default=1.0, gt=0.0)
 
 
 @SOURCES.register("replay", config_model=ReplaySourceConfig)
@@ -42,6 +46,7 @@ class ReplaySource:
         if not index_path.is_file():
             raise FileNotFoundError(f"Recording index.csv not found: {index_path}")
 
+        pacer = FramePacer(self.cfg.pace_speed) if self.cfg.pace else None
         count = 0
         with index_path.open("r", encoding="utf-8", newline="") as fh:
             reader = csv.DictReader(fh)
@@ -57,6 +62,8 @@ class ReplaySource:
                 image = cv2.imread(str(img_path), cv2.IMREAD_COLOR)
                 if image is None:
                     raise RuntimeError(f"Failed to decode recorded frame: {img_path}")
+                if pacer is not None:
+                    pacer.wait_until(timestamp)
                 yield Frame(
                     image=image,
                     frame_id=frame_id,

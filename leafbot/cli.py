@@ -174,8 +174,8 @@ app.add_typer(models_app, name="models")
 @app.command(name="eval")
 def eval_cmd(
     action: Annotated[
-        Literal["detect", "bench", "compare"],
-        typer.Argument(help="Evaluation action: detect, bench, or compare."),
+        Literal["detect", "bench", "compare", "video"],
+        typer.Argument(help="Evaluation action: detect, bench, compare, or video (tracking)."),
     ],
     config: Annotated[
         Path | None,
@@ -223,7 +223,10 @@ def eval_cmd(
     ] = 50,
     video: Annotated[
         Path | None,
-        typer.Option("--video", help="Optional video file path for bench."),
+        typer.Option(
+            "--video",
+            help="Video file (bench, video); recording dir with --source-type replay.",
+        ),
     ] = None,
     allow_cloud: Annotated[
         bool,
@@ -252,11 +255,16 @@ def eval_cmd(
         list[str] | None,
         typer.Option("--set", help="Override config values as key=value (repeatable)."),
     ] = None,
+    source_type: Annotated[
+        Literal["video", "replay"],
+        typer.Option("--source-type", help="Clip type for video: video file or replay dir."),
+    ] = "video",
 ) -> None:
-    """Run COCO evaluation, slicing, benchmarking, and leaderboard comparison (P3)."""
+    """Run COCO evaluation, slicing, benchmarking, tracking stability, and leaderboard (P3, P6)."""
     from leafbot.eval.bench import benchmark_pipeline
     from leafbot.eval.coco_eval import evaluate_detector_on_coco
     from leafbot.eval.compare import compare_runs
+    from leafbot.eval.video_eval import evaluate_video_stability
 
     if action == "compare":
         if not metrics:
@@ -283,6 +291,30 @@ def eval_cmd(
     except Exception as exc:
         typer.echo(f"Config error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
+
+    if action == "video":
+        if video is None:
+            typer.echo("Video eval error: --video <clip or recording dir> is required.", err=True)
+            raise typer.Exit(code=2)
+        out_dir = out if out is not None else Path("runs/eval/video_latest")
+        try:
+            metrics = evaluate_video_stability(
+                resolved,
+                video,
+                source_type=source_type,
+                out_dir=out_dir,
+                dataset_version=dataset_version,
+            )
+        except Exception as exc:
+            typer.echo(f"Eval video error: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+        typer.echo(
+            f"Video eval done ({metrics['backend']}, tracker={metrics['tracker']}): "
+            f"frames={metrics['num_frames']}, tracks={metrics['num_tracks']}, "
+            f"id_switches_per_100_frames={metrics['id_switches_per_100_frames']:.4f}, "
+            f"flicker_rate={metrics['flicker_rate']:.4f} -> {out_dir}"
+        )
+        return
 
     if action == "detect":
         if dataset is None:

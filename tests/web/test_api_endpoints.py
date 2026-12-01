@@ -379,7 +379,7 @@ def test_paced_source_wrapper_paces_video_in_realtime_mode(tmp_path: Path) -> No
     )
     pipe = Pipeline(cfg)
     # Synthetic video is 10 FPS -> 6 frames span 0.5 s at speed_multiplier=1.0
-    pipe.source = PacedSourceWrapper(pipe.source, stop_event=pipe._stop_event, loop=False)
+    pipe.source = PacedSourceWrapper(pipe.source, stop_event=pipe.stop_event, loop=False)
     t0 = time.monotonic()
     results = pipe.run()
     elapsed = time.monotonic() - t0

@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import Literal
 
 import cv2
+from pydantic import Field
 
 from leafbot.core.config import StrictConfig
 from leafbot.core.registry import SOURCES
 from leafbot.core.types import Frame
+from leafbot.sources.pacing import FramePacer
 
 
 class VideoSourceConfig(StrictConfig):
@@ -23,6 +25,8 @@ class VideoSourceConfig(StrictConfig):
     session_id: str = "video"
     camera_id: str = "video"
     max_frames: int | None = None
+    pace: bool = False
+    pace_speed: float = Field(default=1.0, gt=0.0)
 
 
 @SOURCES.register("video", config_model=VideoSourceConfig)
@@ -53,6 +57,7 @@ class VideoSource:
         raw_fps = float(cap.get(cv2.CAP_PROP_FPS))
         self.fps = raw_fps if raw_fps > 0.0 else 30.0
 
+        pacer = FramePacer(self.cfg.pace_speed) if self.cfg.pace else None
         frame_id = 0
         try:
             while True:
@@ -64,6 +69,8 @@ class VideoSource:
                 if self.cfg.width is not None and self.cfg.height is not None:
                     image = cv2.resize(image, (self.cfg.width, self.cfg.height))
                 timestamp = frame_id / self.fps
+                if pacer is not None:
+                    pacer.wait_until(timestamp)
                 yield Frame(
                     image=image,
                     frame_id=frame_id,

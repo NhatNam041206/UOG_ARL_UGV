@@ -138,13 +138,25 @@ class Pipeline:
         self.processed_frames += 1
         return result
 
+    @property
+    def stop_event(self) -> threading.Event:
+        """Public stop signal: set it (or call `stop()`) to end the current or next run."""
+        return self._stop_event
+
     def iter_results(self, *, max_frames: int | None = None) -> Iterator[FrameResult]:
-        """Iterate FrameResult objects in either `sync` or `realtime` mode."""
-        self._stop_event.clear()
-        if self.cfg.mode == "realtime":
-            yield from self._iter_realtime(max_frames=max_frames)
-        else:
-            yield from self._iter_sync(max_frames=max_frames)
+        """Iterate FrameResult objects in either `sync` or `realtime` mode.
+
+        A `stop()` issued before or during a run ends that run (a run that is stopped before
+        it starts yields zero frames). The stop request is consumed when the run ends, so a
+        later run starts normally.
+        """
+        try:
+            if self.cfg.mode == "realtime":
+                yield from self._iter_realtime(max_frames=max_frames)
+            else:
+                yield from self._iter_sync(max_frames=max_frames)
+        finally:
+            self._stop_event.clear()
 
     def _iter_sync(self, *, max_frames: int | None = None) -> Iterator[FrameResult]:
         it = iter(self.source)

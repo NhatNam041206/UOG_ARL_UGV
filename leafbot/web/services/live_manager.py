@@ -116,8 +116,7 @@ class LiveSessionManager:
                 should_loop = loop_video and max_frames is None
                 pipeline.source = PacedSourceWrapper(
                     pipeline.source,
-                    # Requests to Claude: Pipeline has no public stop_event yet (uses _stop_event)
-                    stop_event=pipeline._stop_event,
+                    stop_event=pipeline.stop_event,
                     fallback_fps=10.0,
                     loop=should_loop,
                     speed_multiplier=speed_multiplier,
