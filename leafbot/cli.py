@@ -173,9 +173,164 @@ def train() -> None:
 
 
 @app.command(name="eval")
-def eval_cmd() -> None:
+def eval_cmd(
+    action: Annotated[
+        Literal["detect", "bench", "compare"],
+        typer.Argument(help="Evaluation action: detect, bench, or compare."),
+    ],
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Optional pipeline YAML config path."),
+    ] = None,
+    detector: Annotated[
+        str | None,
+        typer.Option("--detector", "-d", help="Detector plugin name (e.g. classical_exg)."),
+    ] = None,
+    dataset: Annotated[
+        Path | None,
+        typer.Option("--dataset", help="Dataset root dir or COCO ground-truth JSON (detect)."),
+    ] = None,
+    images_dir: Annotated[
+        Path | None,
+        typer.Option("--images-dir", help="Images root dir for COCO file_name paths (detect)."),
+    ] = None,
+    split: Annotated[
+        Literal["val", "train", "test"],
+        typer.Option("--split", help="Dataset split to evaluate (test requires freeze flag)."),
+    ] = "val",
+    allow_test_freeze: Annotated[
+        bool,
+        typer.Option("--allow-test-freeze", help="Permit evaluating held-out test split (P9)."),
+    ] = False,
+    manifest: Annotated[
+        Path | None,
+        typer.Option("--manifest", help="Optional manifest.csv for per-tag slice metrics."),
+    ] = None,
+    negatives: Annotated[
+        Path | None,
+        typer.Option("--negatives", help="Optional directory of leaf-free negative images."),
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", "-o", help="Output run directory (detect/bench) or leaderboard .md."),
+    ] = None,
+    frames: Annotated[
+        int,
+        typer.Option("--frames", help="Number of timed frames for bench (default 500)."),
+    ] = 500,
+    warmup: Annotated[
+        int,
+        typer.Option("--warmup", help="Number of warm-up frames for bench (default 50)."),
+    ] = 50,
+    video: Annotated[
+        Path | None,
+        typer.Option("--video", help="Optional video file path for bench."),
+    ] = None,
+    allow_cloud: Annotated[
+        bool,
+        typer.Option("--allow-cloud", help="Allow bench on Colab for debugging only."),
+    ] = False,
+    metrics: Annotated[
+        list[Path] | None,
+        typer.Option("--metrics", help="metrics.json or run dir path(s) for compare (repeatable)."),
+    ] = None,
+    dataset_version: Annotated[
+        str,
+        typer.Option("--dataset-version", help="Dataset version label stored in run.json."),
+    ] = "synthetic",
+    top_n: Annotated[
+        int,
+        typer.Option("--top-n", help="Top-N FP and FN failure gallery overlays (detect)."),
+    ] = 10,
+    set_overrides: Annotated[
+        list[str] | None,
+        typer.Option("--set", help="Override config values as key=value (repeatable)."),
+    ] = None,
+) -> None:
     """Run COCO evaluation, slicing, benchmarking, and leaderboard comparison (P3)."""
-    typer.echo("Evaluation commands are stubbed in P1 and will be implemented in phase P3.")
+    from leafbot.eval.bench import benchmark_pipeline
+    from leafbot.eval.coco_eval import evaluate_detector_on_coco
+    from leafbot.eval.compare import compare_runs
+
+    if action == "compare":
+        if not metrics:
+            typer.echo("Compare error: provide at least one --metrics path.", err=True)
+            raise typer.Exit(code=2)
+        out_md = out if out is not None else Path("reports/leaderboard.md")
+        try:
+            rows = compare_runs(metrics, out_md=out_md)
+        except Exception as exc:
+            typer.echo(f"Compare error: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+        typer.echo(
+            f"Wrote leaderboard ({len(rows)} run(s)) to {out_md} and {out_md.with_suffix('.csv')}."
+        )
+        return
+
+    try:
+        raw: dict[str, Any] = load_yaml(config) if config is not None else {}
+        if detector is not None:
+            raw["detector"] = {"type": detector}
+        if set_overrides:
+            raw = apply_overrides(raw, set_overrides)
+        resolved = PipelineConfig.model_validate(raw)
+    except Exception as exc:
+        typer.echo(f"Config error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+
+    if action == "detect":
+        if dataset is None:
+            typer.echo("Detect error: --dataset is required.", err=True)
+            raise typer.Exit(code=2)
+        if dataset.is_file():
+            coco_gt = dataset
+            img_root = images_dir if images_dir is not None else dataset.parent.parent / "images"
+        else:
+            coco_gt = dataset / "annotations" / f"coco_{split}.json"
+            img_root = images_dir if images_dir is not None else dataset / "images"
+        out_dir = out if out is not None else Path("runs/eval/latest")
+        try:
+            result = evaluate_detector_on_coco(
+                resolved,
+                coco_gt,
+                img_root,
+                out_dir,
+                split=split,
+                allow_test_freeze=allow_test_freeze,
+                manifest_path=manifest,
+                negatives_dir=negatives,
+                dataset_version=dataset_version,
+                top_n_gallery=top_n,
+            )
+        except Exception as exc:
+            typer.echo(f"Eval detect error: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+        typer.echo(
+            f"Eval detect done ({result['backend']}): mAP@0.5={result['map_50']:.4f}, "
+            f"mAP@0.5:0.95={result['map_50_95']:.4f}, P@op={result['precision_at_op']:.4f}, "
+            f"R@op={result['recall_at_op']:.4f} -> {out_dir}"
+        )
+        return
+
+    # action == "bench"
+    try:
+        bench_res = benchmark_pipeline(
+            resolved,
+            out_dir=out,
+            frames=frames,
+            warmup=warmup,
+            video_path=video,
+            allow_cloud=allow_cloud,
+            dataset_version=dataset_version,
+        )
+    except Exception as exc:
+        typer.echo(f"Eval bench error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(
+        f"Bench done ({bench_res['backend']}): FPS={bench_res['fps']:.2f}, "
+        f"p50={bench_res['p50_ms']:.2f} ms, p95={bench_res['p95_ms']:.2f} ms, "
+        f"gpu_present={bench_res['gpu_present']}, dropped={bench_res['dropped_frames']}"
+    )
 
 
 @app.command()
