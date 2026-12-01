@@ -31,5 +31,5 @@ def test_synthetic_dataset_is_deterministic(tmp_path: Path) -> None:
 def test_smoke_cpu_passes() -> None:
     """`run_smoke('cpu')` exercises P1 pipeline, P3 C0+eval, P4 train+ONNX+registry, and P8 web."""
     steps = run_smoke(level="cpu")
-    assert len(steps) >= 14
+    assert len(steps) >= 17  # 11 P1-P4 steps + 3 P6 steps + 3 web steps
     assert all(step.passed for step in steps)

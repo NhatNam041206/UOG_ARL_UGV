@@ -670,7 +670,108 @@ def run_smoke(
             )
         )
 
-        # 12-14. Web app end-to-end smoke via FastAPI TestClient (P8.3)
+        # 12. P6.2: tracking stability on the synthetic clip (IoU tracker, classical detector)
+        import random as _random
+
+        from leafbot.confidence.run_fit import fit_run_calibration
+        from leafbot.eval.video_eval import evaluate_video_stability
+
+        p6_video_cfg = PipelineConfig.model_validate(
+            {
+                "detector": {"type": "classical_exg"},
+                "tracker": {"type": "iou", "enabled": True},
+                "sinks": [],
+            }
+        )
+        p6_video_dir = tmp_root / "p6_video_eval"
+        p6_video = evaluate_video_stability(
+            p6_video_cfg,
+            synth.video_path,
+            max_frames=20,
+            out_dir=p6_video_dir,
+            dataset_version="synth_smoke",
+        )
+        assert p6_video["num_frames"] == 20
+        assert (p6_video_dir / "run.json").is_file()
+        steps.append(
+            SmokeStepResult(
+                name="p6_video_tracking",
+                passed=True,
+                detail=(
+                    f"frames={p6_video['num_frames']}, tracks={p6_video['num_tracks']}, "
+                    f"id_switches_per_100={p6_video['id_switches_per_100_frames']}, "
+                    f"flicker_rate={p6_video['flicker_rate']}"
+                ),
+            )
+        )
+
+        # 13. P6.3/P6.4: calibrator and reject threshold fitted on synthetic val detections only
+        p6_rng = _random.Random(42)
+        gt_val = json.loads(synth.coco_val.read_text(encoding="utf-8"))
+        p6_eval_dir = tmp_root / "p6_calibration_eval"
+        p6_eval_dir.mkdir(parents=True, exist_ok=True)
+        p6_preds: list[dict[str, Any]] = []
+        for ann in gt_val["annotations"]:
+            x, y, w, h = (float(v) for v in ann["bbox"])
+            p6_preds.append(
+                {
+                    "image_id": ann["image_id"],
+                    "bbox": [x, y, w, h],
+                    "category_id": 1,
+                    "score": round(p6_rng.uniform(0.55, 0.95), 6),
+                }
+            )
+            p6_preds.append(
+                {
+                    "image_id": ann["image_id"],
+                    "bbox": [x + w + 20.0, y, w, h],
+                    "category_id": 1,
+                    "score": round(p6_rng.uniform(0.2, 0.7), 6),
+                }
+            )
+        (p6_eval_dir / "detections.json").write_text(json.dumps(p6_preds), encoding="utf-8")
+        p6_cal = fit_run_calibration(
+            p6_eval_dir, synth.coco_val, p6_eval_dir / "calibrator.json", split="val"
+        )
+        assert p6_cal is not None
+        assert 0.0 <= p6_cal["ece_after"] <= 1.0
+        steps.append(
+            SmokeStepResult(
+                name="p6_calibration_reject",
+                passed=True,
+                detail=(
+                    f"n={p6_cal['num_samples']}, ece_before={p6_cal['ece_before']}, "
+                    f"ece_after={p6_cal['ece_after']}, "
+                    f"target_met={p6_cal['reject']['target_met']}, "
+                    f"threshold={p6_cal['reject']['threshold']}"
+                ),
+            )
+        )
+
+        # 14. P6.5: crop cap through the unified Pipeline on the synthetic sample image
+        p6_crop_cfg = PipelineConfig.model_validate(
+            {
+                "source": {"type": "image", "path": str(synth.sample_image)},
+                "detector": {"type": "dummy"},
+                "crops": {"max_per_frame": 5},
+                "sinks": [],
+            }
+        )
+        p6_crop_results = Pipeline(p6_crop_cfg).run()
+        assert len(p6_crop_results) == 1
+        assert len(p6_crop_results[0].crops) <= 5
+        steps.append(
+            SmokeStepResult(
+                name="p6_crops",
+                passed=True,
+                detail=(
+                    f"crops={len(p6_crop_results[0].crops)} (cap 5), "
+                    f"frame_status={p6_crop_results[0].frame_status}"
+                ),
+            )
+        )
+
+        # Web app end-to-end smoke via FastAPI TestClient (P8.3)
         steps.extend(_run_web_smoke_steps(laptop_dir, entry.id, synth))
 
     return steps
