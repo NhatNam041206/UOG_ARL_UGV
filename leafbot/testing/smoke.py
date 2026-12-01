@@ -857,4 +857,87 @@ def run_smoke(
             )
         )
 
+        # P9 freeze + final dry run on synthetic data only (never the real test split)
+        steps.extend(_run_freeze_final_dry_run_steps(tmp_root))
+
     return steps
+
+
+def _run_freeze_final_dry_run_steps(tmp_root: Path) -> list[SmokeStepResult]:
+    """P9 steps: synthetic freeze, verify (and a tampered copy), dry-run final, gate refusal."""
+    from leafbot.core.config import PipelineConfig
+    from leafbot.eval.final import FinalRefused, check_gates, run_final
+    from leafbot.freeze.dry_run import build_synthetic_dry_run_dataset
+    from leafbot.freeze.freeze import build_freeze_doc, verify_freeze, write_freeze
+
+    work = tmp_root / "p9_dry_run"
+    ds = build_synthetic_dry_run_dataset(work / "synthetic_dataset", seed=42)
+    cfg = PipelineConfig.model_validate({})
+    doc = build_freeze_doc(
+        cfg,
+        dataset_version="synthetic_dry_run",
+        splits_dir=ds["splits_dir"],
+        coco_test=ds["coco_test"],
+        images_root=ds["images_root"],
+        negatives_dir=ds["negatives_dir"],
+        synthetic=True,
+        allow_dirty=True,
+    )
+    freeze_path = write_freeze(doc, work / "freeze.yaml")
+    results: list[SmokeStepResult] = [
+        SmokeStepResult(
+            name="freeze_synthetic_create",
+            passed=doc["synthetic"] is True,
+            detail=f"freeze_id={doc['freeze_id']}, dirty={doc['git']['dirty']} (allow_dirty)",
+        )
+    ]
+
+    report = verify_freeze(freeze_path)
+    tampered = work / "tampered_freeze.yaml"
+    tampered.write_text(
+        freeze_path.read_text(encoding="utf-8").replace(
+            "accept_threshold: 0.55", "accept_threshold: 0.6"
+        ),
+        encoding="utf-8",
+    )
+    tamper_report = verify_freeze(tampered)
+    results.append(
+        SmokeStepResult(
+            name="freeze_verify",
+            passed=report.ok and not tamper_report.ok,
+            detail=f"verifies={report.ok}, tampered_detected={not tamper_report.ok}",
+        )
+    )
+
+    reports_dir = work / "reports"
+    final_md = run_final(
+        freeze_path,
+        out_root=work / "runs" / "eval",
+        reports_dir=reports_dir,
+        dry_run=True,
+        bench_frames=20,
+        bench_warmup=5,
+    )
+    text = final_md.read_text(encoding="utf-8")
+    labelled = "SYNTHETIC DRY RUN" in text and "PASS" not in text and "MISS" not in text
+    results.append(
+        SmokeStepResult(
+            name="final_dry_run",
+            passed=labelled and final_md.name == "FINAL_dry_run_synthetic.md",
+            detail=f"report={final_md.name}, labelled_synthetic_no_verdicts={labelled}",
+        )
+    )
+
+    try:
+        check_gates(freeze_path, dry_run=False)
+        refused = False
+    except FinalRefused:
+        refused = True
+    results.append(
+        SmokeStepResult(
+            name="final_gate_synthetic_refused",
+            passed=refused,
+            detail="real final refuses a synthetic freeze",
+        )
+    )
+    return results
