@@ -170,12 +170,18 @@ from leafbot.train.cli import models_app, train_app  # noqa: E402
 app.add_typer(train_app, name="train")
 app.add_typer(models_app, name="models")
 
+from leafbot.freeze.cli import freeze_app  # noqa: E402
+
+app.add_typer(freeze_app, name="freeze")
+
 
 @app.command(name="eval")
 def eval_cmd(
     action: Annotated[
-        Literal["detect", "bench", "compare", "video"],
-        typer.Argument(help="Evaluation action: detect, bench, compare, or video (tracking)."),
+        Literal["detect", "bench", "compare", "video", "final"],
+        typer.Argument(
+            help="Evaluation action: detect, bench, compare, video (tracking), or final (P9.2)."
+        ),
     ],
     config: Annotated[
         Path | None,
@@ -259,12 +265,53 @@ def eval_cmd(
         Literal["video", "replay"],
         typer.Option("--source-type", help="Clip type for video: video file or replay dir."),
     ] = "video",
+    freeze: Annotated[
+        Path | None,
+        typer.Option("--freeze", help="freeze.yaml for final (P9.2); must verify and be approved."),
+    ] = None,
+    dry_run_synthetic: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run-synthetic",
+            help="final: run the same code on the synthetic freeze (no approval, no lock).",
+        ),
+    ] = False,
+    artifact_root: Annotated[
+        Path | None,
+        typer.Option("--artifact-root", help="ARTIFACT_ROOT for final (default: env var)."),
+    ] = None,
 ) -> None:
     """Run COCO evaluation, slicing, benchmarking, tracking stability, and leaderboard (P3, P6)."""
     from leafbot.eval.bench import benchmark_pipeline
     from leafbot.eval.coco_eval import evaluate_detector_on_coco
     from leafbot.eval.compare import compare_runs
     from leafbot.eval.video_eval import evaluate_video_stability
+
+    if action == "final":
+        from leafbot.eval.final import FinalRefused, run_final
+        from leafbot.storage import ArtifactStore, get_artifact_root
+
+        if freeze is None:
+            typer.echo("Final error: --freeze <freeze.yaml> is required.", err=True)
+            raise typer.Exit(code=2)
+        try:
+            store = ArtifactStore(get_artifact_root(artifact_root))
+            report_path = run_final(
+                freeze,
+                out_root=store.root / "runs" / "eval",
+                reports_dir=store.reports_dir(),
+                dry_run=dry_run_synthetic,
+                bench_frames=frames,
+                bench_warmup=warmup,
+            )
+        except FinalRefused as exc:
+            typer.echo(f"Final refused: {exc}", err=True)
+            raise typer.Exit(code=3) from exc
+        except Exception as exc:
+            typer.echo(f"Final error: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+        typer.echo(f"Final report written: {report_path}")
+        return
 
     if action == "compare":
         if not metrics:
