@@ -1,0 +1,102 @@
+"""Overlay rendering sink for boxes, track IDs, confidence, reject reasons, and FPS."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+import cv2
+import numpy as np
+
+from leafbot.core.config import StrictConfig
+from leafbot.core.registry import SINKS
+from leafbot.core.types import FrameResult
+
+
+class OverlaySinkConfig(StrictConfig):
+    """Strict configuration for the overlay rendering sink."""
+
+    type: Literal["overlay"] = "overlay"
+    show: bool = False
+    window_name: str = "Leafbot Overlay"
+
+
+def render_overlay(result: FrameResult) -> np.ndarray:
+    """Draw boxes, track IDs, confidence, reject reasons, and FPS HUD onto a frame copy."""
+    canvas = result.frame.image.copy()
+    accepted_count = 0
+
+    for det in result.detections:
+        x1, y1, x2, y2 = (int(round(v)) for v in det.box_xyxy)
+        conf = det.score_cal if det.score_cal is not None else det.score_raw
+        is_accepted = det.status == "accepted"
+        if is_accepted:
+            accepted_count += 1
+        color = (0, 200, 0) if is_accepted else (0, 80, 255)
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2)
+
+        parts: list[str] = []
+        if det.track_id is not None:
+            parts.append(f"#{det.track_id}")
+        parts.append(f"{conf:.2f}")
+        if not is_accepted and det.reject_reason:
+            parts.append(f"[{det.reject_reason}]")
+        label = " ".join(parts)
+
+        text_y = max(16, y1 - 6)
+        cv2.putText(
+            canvas,
+            label,
+            (max(2, x1), text_y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            color,
+            1,
+            cv2.LINE_AA,
+        )
+
+    total_ms = float(result.timings_ms.get("total", 0.0))
+    fps = 1000.0 / total_ms if total_ms > 0.0 else 0.0
+    hud_lines = [
+        f"FPS: {fps:.1f} ({total_ms:.1f} ms) | {result.backend}",
+        f"STATUS: {result.frame_status} | LEAVES: {accepted_count}/{len(result.detections)}",
+    ]
+    for idx, text in enumerate(hud_lines):
+        cv2.putText(
+            canvas,
+            text,
+            (10, 24 + idx * 22),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (0, 255, 255),
+            2,
+            cv2.LINE_AA,
+        )
+    return canvas
+
+
+@SINKS.register("overlay", config_model=OverlaySinkConfig)
+class OverlaySink:
+    """Renders detection overlays (optionally displaying them in an OpenCV window)."""
+
+    name = "overlay"
+    config_model = OverlaySinkConfig
+
+    def __init__(self, cfg: OverlaySinkConfig) -> None:
+        self.cfg = cfg
+        self.last_frame: np.ndarray | None = None
+
+    def write(self, result: FrameResult) -> None:
+        """Render overlay image and optionally show it on screen."""
+        rendered = render_overlay(result)
+        self.last_frame = rendered
+        if self.cfg.show:
+            cv2.imshow(self.cfg.window_name, rendered)
+            cv2.waitKey(1)
+
+    def close(self) -> None:
+        """Close OpenCV window if display was enabled."""
+        if self.cfg.show:
+            try:
+                cv2.destroyWindow(self.cfg.window_name)
+            except cv2.error:
+                pass

@@ -1,0 +1,37 @@
+source:
+  type: camera
+  device: 0
+  width: 640
+  height: 480
+preprocess:
+  method: none
+  clahe: false
+  white_balance: false
+roi:
+  type: full
+detector:
+  type: yolo_ultralytics
+  weights: weights/yolo26n_leaf_v1.engine
+  imgsz: 640
+  conf: 0.05
+postprocess:
+  min_box_px: 24
+  roi_mask: null
+  nms_iou: 0.6
+tracker:
+  type: bytetrack
+  enabled: true
+confidence:
+  calibrator: calib/yolo26n_leaf_v1_temp.json
+  accept_threshold: 0.55
+crops:
+  max_per_frame: 5
+  pad: 0.1
+  mask_background: false
+sinks:
+  - type: jsonl
+    path: runs/
+  - type: mqtt
+    topic: leafbot/vision/leaves
+  - type: overlay
+mode: sync

@@ -1,0 +1,53 @@
+# Data, weights, runs, and recordings live only under ARTIFACT_ROOT (MyDrive/leafbot/).
+data/
+weights/
+runs/
+recordings/
+reports/
+
+# Binary model / media artifacts (safety net: never commit models or images/videos)
+*.pt
+*.pth
+*.onnx
+*.engine
+*.trt
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.jpg
+*.jpeg
+*.png
+!docs/**/*.png
+
+# Python build and cache artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+wheels/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Tool caches and coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets and local environment files
+.env
+.env.*
+
+# OS and editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
