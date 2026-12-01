@@ -160,10 +160,9 @@ def smoke(
     typer.echo(f"Smoke test ({level}) passed: {len(steps)}/{len(steps)} checks.")
 
 
-@app.command()
-def data() -> None:
-    """Download, convert, inspect, split, and export datasets (P2)."""
-    typer.echo("Data tooling is stubbed in P1 and will be implemented in phase P2.")
+from leafbot.data.cli import data_app  # noqa: E402
+
+app.add_typer(data_app, name="data")
 
 
 @app.command()

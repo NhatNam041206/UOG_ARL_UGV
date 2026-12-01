@@ -1,0 +1,19 @@
+name: cvppp_lsc
+group: B
+task: T1
+format: png_masks
+license: Research use
+version: "2017"
+homepage: https://www.plant-phenotyping.org/datasets-home
+files: []
+manual_download: true
+manual_instructions: >-
+  Register on the Plant Phenotyping portal (CVPPP Leaf Segmentation Challenge), request
+  access to the LSC training archives (A1-A4 RGB images and `_label.png` masks), and
+  place them under $ARTIFACT_ROOT/data/raw/cvppp_lsc/.
+expected_images: null
+expected_annotations: null
+count_status: recount
+notes: >-
+  Rosette plants in lab conditions (leaf masks on 810 plants; recount images and leaves
+  after download). Lowest priority among Group B due to lab-to-field domain gap.

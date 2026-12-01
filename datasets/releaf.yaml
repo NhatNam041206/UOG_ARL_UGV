@@ -1,0 +1,19 @@
+name: releaf
+group: B
+task: T1
+format: png_masks
+license: Academic use
+version: "2024"
+homepage: https://github.com/cropandweed/cropandweed-dataset
+files: []
+manual_download: true
+manual_instructions: >-
+  Open the CropAndWeed / ReLeaf repository homepage, follow the dataset download
+  instructions for the CropAndWeedAndLeaf (ReLeaf) leaf instance mask patches, and
+  place the downloaded archive under $ARTIFACT_ROOT/data/raw/releaf/.
+expected_images: 345
+expected_annotations: null
+count_status: verified
+notes: >-
+  CropAndWeedAndLeaf (ReLeaf): 345 real-field patches across 23 species with leaf
+  instance masks. Direct file download URL is not pinned until verified on Colab.
