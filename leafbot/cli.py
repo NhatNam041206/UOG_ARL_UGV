@@ -340,10 +340,14 @@ def eval_cmd(
     )
 
 
-@app.command()
-def export() -> None:
-    """Export trained models to ONNX and laptop-local TensorRT engines (P7)."""
-    typer.echo("Export commands are stubbed in P1 and will be implemented in phase P7.")
+from leafbot.export.cli import export_app  # noqa: E402
+
+app.add_typer(export_app, name="export")
+
+
+from leafbot.runtime.cli import runtime_app  # noqa: E402
+
+app.add_typer(runtime_app, name="runtime")
 
 
 @app.command()

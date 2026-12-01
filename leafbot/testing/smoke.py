@@ -774,4 +774,87 @@ def run_smoke(
         # Web app end-to-end smoke via FastAPI TestClient (P8.3)
         steps.extend(_run_web_smoke_steps(laptop_dir, entry.id, synth))
 
+        # 16. P7.1/P7.2: ONNX export with the 20-image box check, then the ONNX CPU detector
+        #     through the unified Pipeline on the synthetic sample image (random weights).
+        from leafbot.export.onnx_export import make_random_checkpoint
+
+        p7_dir = tmp_root / "p7_export"
+        p7_pt = make_random_checkpoint(p7_dir / "rand.pt", seed=0)
+        # Called through the module so the step is not affected by tests that patch the name
+        # `export_ultralytics_to_onnx` on this module (the colab-level training test does).
+        from leafbot.export import onnx_export as _onnx_export
+
+        p7_export = _onnx_export.export_ultralytics_to_onnx(
+            p7_pt, p7_dir / "rand_160.onnx", imgsz=160, box_check_images=20
+        )
+        assert p7_export.box_check_passed is True
+        steps.append(
+            SmokeStepResult(
+                name="p7_onnx_export_box_check",
+                passed=True,
+                detail=(
+                    f"opset={p7_export.opset}, box_images={p7_export.box_check_images}, "
+                    f"max_box_diff_px={p7_export.max_box_diff_px}, "
+                    f"raw_max_diff={p7_export.max_abs_diff}"
+                ),
+            )
+        )
+        p7_cfg = PipelineConfig.model_validate(
+            {
+                "source": {"type": "image", "path": str(synth.sample_image)},
+                "detector": {
+                    "type": "onnx",
+                    "weights": str(p7_export.onnx_path),
+                    "imgsz": 160,
+                },
+                "sinks": [],
+            }
+        )
+        p7_results = Pipeline(p7_cfg).run()
+        assert len(p7_results) == 1
+        assert p7_results[0].backend == "onnxruntime-cpu"  # CUDA is not present on this machine
+        steps.append(
+            SmokeStepResult(
+                name="p7_onnx_cpu_pipeline",
+                passed=True,
+                detail=(
+                    f"backend={p7_results[0].backend}, "
+                    f"detections={len(p7_results[0].detections)}, "
+                    f"latency_ms={p7_results[0].timings_ms['total']}"
+                ),
+            )
+        )
+
+        # 17. P7.4: MQTT sink publishes the schema-1 record to the in-process socket broker
+        import time as _time
+
+        from leafbot.sinks.mqtt import MqttSink, MqttSinkConfig
+        from leafbot.testing.mqtt_broker import MiniMqttBroker
+
+        broker = MiniMqttBroker()
+        broker_port = broker.start()
+        try:
+            sink = MqttSink(MqttSinkConfig(host="127.0.0.1", port=broker_port))
+            try:
+                assert sink.wait_until_connected(10.0)
+                sink.write(p7_results[0])
+                deadline = _time.monotonic() + 10.0
+                while not broker.received and _time.monotonic() < deadline:
+                    _time.sleep(0.02)
+                assert len(broker.received) == 1
+                topic, payload = broker.received[0]
+                assert topic == "leafbot/vision/leaves"
+                assert json.loads(payload)["schema"] == 1
+            finally:
+                sink.close()
+        finally:
+            broker.stop()
+        steps.append(
+            SmokeStepResult(
+                name="p7_mqtt_publish",
+                passed=True,
+                detail=f"topic={topic}, bytes={len(payload)}, sent={sink.sent_count}",
+            )
+        )
+
     return steps
