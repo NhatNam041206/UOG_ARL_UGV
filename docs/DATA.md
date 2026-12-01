@@ -265,3 +265,29 @@ leafbot data local-finalize \
   --images <kept_images_dir> \
   --artifact-root "$ARTIFACT_ROOT"
 ```
+
+---
+
+## 10. Image Size and Object Scale
+
+The robot camera operates at **640x480**, whereas public datasets span many resolutions and physical leaf scales. Leafbot follows a **measure first, scale-match on export only when grounded by local data, and record everything** policy:
+
+1. **Label and evaluate at camera resolution (640x480):** Local field captures are recorded, labeled, and evaluated at `640x480`. Fixed pixel rules — `min_box_px = 24` in postprocessing, the `16 px` short-side labeling ignore threshold, and evaluation size-bucket thresholds — are all defined in `640x480` frame pixels.
+2. **Measure resolution and leaf scale in `leafbot data stats`:**
+   - Every dataset report in `INVENTORY.md` and `--json-out` records the image resolution histogram (`WxH` counts), box short side and box height as fractions of image height (`p5 / p25 / p50 / p75 / p95`), and box short side projected to `640x480`-equivalent pixels (`scale = 480 / image_height`).
+   - Whenever two datasets differ by more than **2.0x** in median leaf short side at `640x480`-equivalent scale, `leafbot data stats` emits a one-line warning in `INVENTORY.md`, JSON output (`scale_warnings`), and CLI output.
+3. **Scale-match public exports only once the local median leaf size is known:**
+   - Until local labeled field data exists, leave `--scale-to-median-leaf-px` **off** (default) and use the `INVENTORY.md` / JSON stats report as the scale evidence.
+   - Once the local median leaf short side `N` (at `640x480`) is measured from local data, pass `--scale-to-median-leaf-px N` to `leafbot data export`. The exporter computes `factor = N / source_median_leaf_short_side`, clamps it to `[0.25, 2.0]`, never exceeds `--max-long-side` if specified, scales images, boxes, polygons, and RLE masks consistently, and writes `scale_factors.json` next to the export:
+
+```bash
+leafbot data export \
+  --coco runs/demo_data/synth/annotations/coco_train.json \
+  --images runs/demo_data/synth/images \
+  --out runs/demo_data/exports_scaled \
+  --format all \
+  --split train \
+  --max-long-side 1280 \
+  --scale-to-median-leaf-px 48
+```
+

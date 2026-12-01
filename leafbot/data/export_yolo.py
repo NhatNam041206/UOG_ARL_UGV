@@ -1,15 +1,13 @@
-"""COCO -> Ultralytics YOLO txt exporter and round-trip importer (P2.6)."""
+"""COCO -> Ultralytics YOLO txt exporter and round-trip importer (P2.6 + P2b-scale)."""
 
 from __future__ import annotations
 
-import shutil
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import cv2
 import yaml
 
 from leafbot.data._io import atomic_write_text, iter_images
@@ -18,6 +16,11 @@ from leafbot.data.coco_utils import (
     empty_coco,
     get_image_size,
     load_coco,
+)
+from leafbot.data.export_scale import (
+    compute_dataset_scale_plan,
+    copy_or_scale_image,
+    write_scale_factors_json,
 )
 
 
@@ -31,32 +34,8 @@ class YoloExportResult:
     num_images: int
     num_negatives: int
     num_boxes: int
-
-
-def _copy_or_resize_image(
-    src_path: Path,
-    dst_path: Path,
-    *,
-    max_long_side: int | None,
-) -> tuple[int, int, float]:
-    """Copy or resize an image so its long side <= `max_long_side`; return `(w, h, scale)`."""
-    dst_path.parent.mkdir(parents=True, exist_ok=True)
-    img = cv2.imread(str(src_path), cv2.IMREAD_COLOR)
-    if img is None:
-        raise ValueError(f"Failed to read image during export: {src_path}")
-    orig_h, orig_w = img.shape[:2]
-    long_side = max(orig_w, orig_h)
-    if max_long_side is None or long_side <= max_long_side:
-        shutil.copy2(src_path, dst_path)
-        return int(orig_w), int(orig_h), 1.0
-
-    scale = float(max_long_side) / float(long_side)
-    new_w = max(1, int(round(orig_w * scale)))
-    new_h = max(1, int(round(orig_h * scale)))
-    resized = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
-    if not cv2.imwrite(str(dst_path), resized, [int(cv2.IMWRITE_JPEG_QUALITY), 95]):
-        raise RuntimeError(f"Failed to write resized image: {dst_path}")
-    return new_w, new_h, scale
+    scale_factor: float = 1.0
+    scale_factors_json: Path | None = None
 
 
 def _unique_flat_name(file_name: str) -> str:
@@ -74,19 +53,28 @@ def export_coco_to_yolo(
     negative_images: Sequence[str | Path] | None = None,
     include_masks: bool = False,
     max_long_side: int | None = None,
+    scale_to_median_leaf_px: float | None = None,
+    dataset_name: str | None = None,
 ) -> YoloExportResult:
     """Export canonical COCO JSON to Ultralytics YOLO format (`images/<split>`, `labels/<split>`).
 
     Negatives are copied with empty 0-byte `.txt` label files. `ignore=1` annotations are
-    omitted from positive training labels.
+    omitted from positive training labels. When `scale_to_median_leaf_px` is set, computes a
+    per-dataset factor clamped to `[0.25, 2.0]` (never exceeding `max_long_side`) and writes
+    `scale_factors.json` next to the export.
     """
     coco = load_coco(coco_or_path) if not isinstance(coco_or_path, dict) else coco_or_path
+    ds_label = dataset_name or (
+        Path(coco_or_path).stem if not isinstance(coco_or_path, dict) else split_name
+    )
     img_root = Path(images_dir)
     dest = Path(out_dir)
     img_out_dir = dest / "images" / split_name
     lbl_out_dir = dest / "labels" / split_name
     img_out_dir.mkdir(parents=True, exist_ok=True)
     lbl_out_dir.mkdir(parents=True, exist_ok=True)
+
+    plan = compute_dataset_scale_plan(coco, scale_to_median_leaf_px=scale_to_median_leaf_px)
 
     anns_by_img: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for ann in coco.get("annotations", []):
@@ -97,6 +85,10 @@ def export_coco_to_yolo(
     num_images = 0
     num_boxes = 0
     written_names: set[str] = set()
+    source_res: Counter[str] = Counter()
+    output_res: Counter[str] = Counter()
+    resulting_short_sides: list[float] = []
+    capped_images = 0
 
     for img_meta in coco.get("images", []):
         rel_name = str(img_meta["file_name"])
@@ -110,17 +102,32 @@ def export_coco_to_yolo(
 
         flat_name = _unique_flat_name(rel_name)
         dst_img = img_out_dir / flat_name
-        out_w, out_h, scale = _copy_or_resize_image(src_img, dst_img, max_long_side=max_long_side)
+        orig_w, orig_h, out_w, out_h, capped = copy_or_scale_image(
+            src_img,
+            dst_img,
+            scale_factor=plan.factor,
+            max_long_side=max_long_side,
+        )
+        source_res[f"{orig_w}x{orig_h}"] += 1
+        output_res[f"{out_w}x{out_h}"] += 1
+        if capped:
+            capped_images += 1
         written_names.add(flat_name)
         num_images += 1
 
-        orig_w = float(img_meta.get("width") or out_w)
-        orig_h = float(img_meta.get("height") or out_h)
-        sx = out_w / orig_w if orig_w > 0 else scale
-        sy = out_h / orig_h if orig_h > 0 else scale
+        meta_w = float(img_meta.get("width") or orig_w)
+        meta_h = float(img_meta.get("height") or orig_h)
+        sx = out_w / meta_w if meta_w > 0 else 1.0
+        sy = out_h / meta_h if meta_h > 0 else 1.0
 
         lines: list[str] = []
         for ann in anns_by_img.get(int(img_meta["id"]), []):
+            bx, by, bw, bh = [float(v) for v in ann["bbox"]]
+            w_scaled = bw * sx
+            h_scaled = bh * sy
+            if w_scaled > 0.0 and h_scaled > 0.0:
+                resulting_short_sides.append(min(w_scaled, h_scaled))
+
             seg = ann.get("segmentation")
             if include_masks and isinstance(seg, list) and seg and isinstance(seg[0], list):
                 poly = seg[0]
@@ -134,15 +141,12 @@ def export_coco_to_yolo(
                     num_boxes += 1
                     continue
 
-            bx, by, bw, bh = [float(v) for v in ann["bbox"]]
             x1 = bx * sx
             y1 = by * sy
-            w = bw * sx
-            h = bh * sy
-            xc = max(0.0, min(1.0, (x1 + w / 2.0) / out_w))
-            yc = max(0.0, min(1.0, (y1 + h / 2.0) / out_h))
-            nw = max(0.0, min(1.0, w / out_w))
-            nh = max(0.0, min(1.0, h / out_h))
+            xc = max(0.0, min(1.0, (x1 + w_scaled / 2.0) / out_w))
+            yc = max(0.0, min(1.0, (y1 + h_scaled / 2.0) / out_h))
+            nw = max(0.0, min(1.0, w_scaled / out_w))
+            nh = max(0.0, min(1.0, h_scaled / out_h))
             if nw <= 0.0 or nh <= 0.0:
                 continue
             lines.append(f"0 {xc:.6f} {yc:.6f} {nw:.6f} {nh:.6f}")
@@ -161,8 +165,12 @@ def export_coco_to_yolo(
         if flat_name in written_names:
             flat_name = f"neg_{num_negatives:04d}__{neg_path.name}"
         dst_img = img_out_dir / flat_name
-        _copy_or_resize_image(neg_path, dst_img, max_long_side=max_long_side)
-        # Empty 0-byte label file for negative image
+        copy_or_scale_image(
+            neg_path,
+            dst_img,
+            scale_factor=plan.factor,
+            max_long_side=max_long_side,
+        )
         atomic_write_text(lbl_out_dir / f"{Path(flat_name).stem}.txt", "")
         written_names.add(flat_name)
         num_negatives += 1
@@ -177,6 +185,20 @@ def export_coco_to_yolo(
     yaml_data["names"] = {0: "leaf"}
     atomic_write_text(yaml_path, yaml.safe_dump(yaml_data, sort_keys=False))
 
+    scale_json: Path | None = None
+    if scale_to_median_leaf_px is not None:
+        scale_json = write_scale_factors_json(
+            dest / "scale_factors.json",
+            dataset_name=ds_label,
+            split_name=split_name,
+            plan=plan,
+            source_resolutions=source_res,
+            output_resolutions=output_res,
+            resulting_short_sides=resulting_short_sides,
+            max_long_side=max_long_side,
+            capped_images=capped_images,
+        )
+
     return YoloExportResult(
         out_dir=dest,
         split_name=split_name,
@@ -184,6 +206,8 @@ def export_coco_to_yolo(
         num_images=num_images,
         num_negatives=num_negatives,
         num_boxes=num_boxes,
+        scale_factor=plan.factor,
+        scale_factors_json=scale_json,
     )
 
 
@@ -239,7 +263,6 @@ def import_yolo_to_coco(
                     )
                     ann_id += 1
                 else:
-                    # YOLO-seg polygon: class x1 y1 x2 y2 ...
                     vals = [float(v) for v in parts[1:]]
                     if len(vals) >= 6 and len(vals) % 2 == 0:
                         poly: list[float] = []

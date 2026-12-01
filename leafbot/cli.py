@@ -241,6 +241,13 @@ def eval_cmd(
         int,
         typer.Option("--top-n", help="Top-N FP and FN failure gallery overlays (detect)."),
     ] = 10,
+    area_ranges_from: Annotated[
+        Path | None,
+        typer.Option(
+            "--area-ranges-from",
+            help="Optional COCO GT JSON to derive tercile small/medium/large area buckets.",
+        ),
+    ] = None,
     set_overrides: Annotated[
         list[str] | None,
         typer.Option("--set", help="Override config values as key=value (repeatable)."),
@@ -300,6 +307,7 @@ def eval_cmd(
                 negatives_dir=negatives,
                 dataset_version=dataset_version,
                 top_n_gallery=top_n,
+                area_ranges_from=area_ranges_from,
             )
         except Exception as exc:
             typer.echo(f"Eval detect error: {exc}", err=True)

@@ -106,3 +106,24 @@ runs/eval/<run_name>/
 - `fp_001_img<id>.jpg` …: highest-confidence false positives.
 - `fn_001_img<id>.jpg` …: images with the most / largest missed ground-truth leaves.
 - Color legend on overlays: **Green** = Ground Truth (`GT`), **Cyan** = True Positive (`TP`), **Red** = False Positive (`FP`), **Yellow** = False Negative (`FN`).
+
+---
+
+## 6. Image Size and Object Scale
+
+1. **Camera-resolution evaluation (`640x480`):** All local labeling, acceptance evaluation, `min_box_px` (24 px), labeling ignore rules (16 px short side), and size-bucket thresholds are defined in `640x480` camera-frame pixels. Public datasets are never scale-normalized on export until the local median leaf size is measured from local data (until then, `--scale-to-median-leaf-px` stays off and `leafbot data stats` / `INVENTORY.md` provides the scale report).
+2. **Default vs. data-driven size buckets:**
+   - By default, `leafbot eval detect` uses standard COCO area buckets (`small < 32^2`, `medium: 32^2..96^2`, `large >= 96^2` px²) and records `"area_ranges_source": "coco_default"` along with `"area_ranges"` in `metrics.json`.
+   - Once local validation ground truth is available, pass `--area-ranges-from <gt.json>` to derive data-driven small/medium/large thresholds as terciles (33.3rd and 66.7th percentiles) of active leaf area at `640x480` frame scale:
+
+```bash
+python -m leafbot.cli eval detect \
+  --detector classical_exg \
+  --dataset runs/eval_synth \
+  --split val \
+  --area-ranges-from runs/eval_synth/annotations/coco_val.json \
+  --out runs/eval/c0_terciles
+```
+
+   - `metrics.json` records `"area_ranges_source": "derived"`, the exact `"area_ranges"` thresholds used, and `"area_ranges_meta"` (source GT file, tercile thresholds, active GT count, and reference frame height) so every reported size-bucket recall is fully traceable.
+
