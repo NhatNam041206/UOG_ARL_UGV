@@ -1,0 +1,29 @@
+# Stage S2 input-size sweep for top-3 S1 candidates (design plan section 3.2).
+# Update the `runs` list to the actual top-3 winners from S1 before launching on Colab.
+name: s2_imgsz
+base_config: ../train/base.yaml
+base:
+  tier: 1
+  epochs: 50
+  flip: F1
+  preprocess: P0
+  seed: 42
+
+runs:
+  - family: ultralytics
+    model: yolo26n
+    size: n
+    pretrained: yolo26n.pt
+
+  - family: ultralytics
+    model: yolo26s
+    size: s
+    pretrained: yolo26s.pt
+
+  - family: ultralytics
+    model: yolo11n
+    size: n
+    pretrained: yolo11n.pt
+
+vary:
+  imgsz: [416, 512, 640]

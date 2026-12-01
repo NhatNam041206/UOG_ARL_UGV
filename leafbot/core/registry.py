@@ -138,6 +138,8 @@ _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
     "leafbot.detectors.classical_exg",
     "leafbot.detectors.ultralytics_det",
     "leafbot.detectors.tta",
+    "leafbot.detectors.rfdetr_det",
+    "leafbot.detectors.mmdet_det",
     # Trackers
     "leafbot.tracking.iou_tracker",
     "leafbot.tracking.bytetrack",

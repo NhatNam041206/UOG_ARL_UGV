@@ -1,28 +1,47 @@
 """End-to-end smoke test runner (`leafbot smoke --level cpu|colab`).
 
-Grows with each phase. In P1, verifies synthetic data generation (COCO + YOLO + 5 s video),
-the unified Pipeline across image, folder, and video sources (sync and realtime modes) with
-the dummy detector, JSONL + overlay MP4 sinks, and recorder -> replay round-trip.
+Grows with each phase:
+- P1: synthetic data (COCO + YOLO + 5 s video), unified Pipeline (image, folder, video sync &
+      realtime), JSONL + overlay MP4 sinks, recorder -> replay round-trip.
+- P3: classical baseline detector (C0) on video, COCO evaluation + negatives + gallery + compare.
+- P4: level-parameterized training + kill/resume + COCO eval + ONNX export + model registry sync:
+      - `cpu`: imgsz=160, epochs=2, local temp dir, stop after epoch 1 -> resume to epoch 2.
+      - `colab`: imgsz=320, epochs=3, temp folder under ARTIFACT_ROOT (cleaned up on exit),
+        separate-process hard kill after epoch 1 -> resume to epoch 3 on GPU.
 """
 
 from __future__ import annotations
 
+import contextlib
+import csv
 import json
+import os
+import subprocess
+import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import cv2
+import yaml
 
 from leafbot.core.config import PipelineConfig
 from leafbot.core.pipeline import Pipeline
 from leafbot.eval.coco_eval import evaluate_detector_on_coco
 from leafbot.eval.compare import compare_runs
+from leafbot.export.onnx_export import export_ultralytics_to_onnx
 from leafbot.sources.recorder import record_source
 from leafbot.sources.replay import ReplaySource, ReplaySourceConfig
 from leafbot.sources.video import VideoSource, VideoSourceConfig
+from leafbot.storage import ArtifactStore, get_artifact_root, is_colab, sha256_file
 from leafbot.testing.synth import generate_synthetic_dataset
+from leafbot.train.registry import ModelEntry, ModelRegistry, sync_models
+from leafbot.train.run_state import RunStateStore, TrainRunConfig, compute_run_id
+from leafbot.train.train import train
+
+SmokeLevel = Literal["cpu", "colab"]
 
 REQUIRED_TIMING_STAGES: tuple[str, ...] = (
     "source",
@@ -36,6 +55,50 @@ REQUIRED_TIMING_STAGES: tuple[str, ...] = (
     "sinks",
     "total",
 )
+
+
+@dataclass(frozen=True)
+class SmokeLevelParams:
+    """Single source of truth for per-level smoke test parameters (plan section 3)."""
+
+    level: SmokeLevel
+    imgsz: int
+    epochs: int
+    interrupt_after_epoch: int
+    device: str
+    use_artifact_root_temp: bool
+    hard_kill_subprocess: bool
+
+
+SMOKE_LEVEL_PARAMS: dict[SmokeLevel, SmokeLevelParams] = {
+    "cpu": SmokeLevelParams(
+        level="cpu",
+        imgsz=160,
+        epochs=2,
+        interrupt_after_epoch=1,
+        device="cpu",
+        use_artifact_root_temp=False,
+        hard_kill_subprocess=False,
+    ),
+    "colab": SmokeLevelParams(
+        level="colab",
+        imgsz=320,
+        epochs=3,
+        interrupt_after_epoch=1,
+        device="0",
+        use_artifact_root_temp=True,
+        hard_kill_subprocess=True,
+    ),
+}
+
+
+def get_smoke_level_params(level: SmokeLevel) -> SmokeLevelParams:
+    """Return the parameter table entry for `level`."""
+    if level not in SMOKE_LEVEL_PARAMS:
+        raise ValueError(
+            f"Unknown smoke level {level!r}; expected one of {list(SMOKE_LEVEL_PARAMS)}"
+        )
+    return SMOKE_LEVEL_PARAMS[level]
 
 
 @dataclass(frozen=True)
@@ -53,17 +116,152 @@ def _assert_timings(timings_ms: dict[str, float]) -> None:
         raise AssertionError(f"Missing stage timings: {missing}")
 
 
-def run_smoke(level: Literal["cpu", "colab"] = "cpu") -> list[SmokeStepResult]:
-    """Run the end-to-end synthetic smoke test for the requested level."""
-    if level == "colab":
-        raise RuntimeError(
-            "Colab smoke level requires a Google Colab GPU runtime and Drive mount "
-            "(training/resume checks are added in phase P4)."
+def run_subprocess_kill_and_resume(
+    train_cfg: TrainRunConfig,
+    store: ArtifactStore,
+    *,
+    interrupt_after_epoch: int = 1,
+    poll_interval_s: float = 0.05,
+    timeout_s: float = 300.0,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run training in a separate subprocess, hard-kill after `interrupt_after_epoch`, then resume.
+
+    Returns `(killed_info, resumed_outcome)`.
+    """
+    run_id = compute_run_id(train_cfg)
+    run_dir = store.train_run_dir(run_id)
+    ckpt_dir = store.train_checkpoints_dir(run_id)
+    state_store = RunStateStore(run_dir, run_id=run_id, total_epochs=train_cfg.epochs)
+
+    cfg_path = store.root / f"_smoke_cfg_{run_id}.yaml"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg_path.write_text(
+        yaml.safe_dump(train_cfg.model_dump(mode="json"), sort_keys=False),
+        encoding="utf-8",
+    )
+
+    cmd = [
+        sys.executable,
+        "-m",
+        "leafbot.cli",
+        "train",
+        "run",
+        "--config",
+        str(cfg_path),
+        "--artifact-root",
+        str(store.root),
+        "--resume",
+        "auto",
+    ]
+    env = dict(os.environ)
+    log_path = store.root / f"_smoke_subproc_{run_id}.log"
+
+    killed = False
+    killed_at_epoch = 0
+    deadline = time.monotonic() + timeout_s
+    with log_path.open("w+", encoding="utf-8", errors="replace") as log_fh:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            env=env,
+        )
+        try:
+            while time.monotonic() < deadline:
+                state = state_store.read()
+                if (
+                    state.epoch >= interrupt_after_epoch
+                    and (ckpt_dir / "last.pt").is_file()
+                    and not list(ckpt_dir.glob("*.tmp.*"))
+                ):
+                    killed_at_epoch = state.epoch
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait(timeout=15)
+                        killed = True
+                    break
+                if proc.poll() is not None:
+                    if proc.returncode != 0:
+                        log_fh.flush()
+                        log_txt = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+                        raise RuntimeError(
+                            f"Smoke training subprocess exited early (rc={proc.returncode}): "
+                            f"{log_txt}"
+                        )
+                    killed_at_epoch = state_store.read().epoch
+                    break
+                time.sleep(poll_interval_s)
+            else:
+                proc.kill()
+                proc.wait(timeout=15)
+                raise TimeoutError(
+                    f"Timed out waiting for epoch {interrupt_after_epoch} in subprocess "
+                    f"for {run_id}."
+                )
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=15)
+            cfg_path.unlink(missing_ok=True)
+    log_path.unlink(missing_ok=True)
+
+    if not killed or killed_at_epoch >= train_cfg.epochs:
+        raise AssertionError(
+            f"Expected hard kill before final epoch {train_cfg.epochs}; "
+            f"killed={killed}, killed_at_epoch={killed_at_epoch}"
         )
 
+    post_kill_state = state_store.read()
+    killed_info: dict[str, Any] = {
+        "run_id": run_id,
+        "killed": killed,
+        "killed_at_epoch": killed_at_epoch,
+        "status_after_kill": post_kill_state.status,
+    }
+
+    resumed_outcome = train(train_cfg, store=store, resume="auto")
+    return killed_info, resumed_outcome
+
+
+def _ensure_colab_runtime() -> None:
+    import torch
+
+    if not is_colab() or not torch.cuda.is_available():
+        raise RuntimeError(
+            "Colab smoke level requires a Google Colab GPU runtime with Drive mounted "
+            f"(is_colab={is_colab()}, cuda_available={torch.cuda.is_available()})."
+        )
+
+
+def run_smoke(
+    level: SmokeLevel = "cpu",
+    *,
+    params_override: SmokeLevelParams | None = None,
+    skip_colab_check: bool = False,
+) -> list[SmokeStepResult]:
+    """Run the end-to-end synthetic smoke test for the requested level."""
+    params = params_override if params_override is not None else get_smoke_level_params(level)
+
+    if params.level == "colab" and not skip_colab_check:
+        _ensure_colab_runtime()
+
     steps: list[SmokeStepResult] = []
-    with tempfile.TemporaryDirectory(prefix="leafbot_smoke_") as tmp:
-        tmp_root = Path(tmp)
+    with contextlib.ExitStack() as stack:
+        tmp_root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="leafbot_smoke_")))
+
+        if params.use_artifact_root_temp:
+            artifact_base = get_artifact_root()
+            artifact_base.mkdir(parents=True, exist_ok=True)
+            drive_smoke_dir = Path(
+                stack.enter_context(
+                    tempfile.TemporaryDirectory(
+                        prefix="leafbot_smoke_colab_", dir=str(artifact_base)
+                    )
+                )
+            )
+            smoke_store = ArtifactStore(drive_smoke_dir)
+        else:
+            smoke_store = ArtifactStore(tmp_root / "drive_artifacts")
 
         # 1. Generate synthetic dataset + 5 s video
         synth = generate_synthetic_dataset(tmp_root / "synth", seed=42)
@@ -246,6 +444,132 @@ def run_smoke(level: Literal["cpu", "colab"] = "cpu") -> list[SmokeStepResult]:
                 detail=(
                     f"mAP@0.5={eval_metrics['map_50']:.4f}, "
                     f"neg_fp_img={eval_metrics['negatives']['fp_per_image']:.3f}, rows=1"
+                ),
+            )
+        )
+
+        # 9. Training -> interrupt/kill -> resume (P4.1-P4.5)
+        train_cfg = TrainRunConfig(
+            family="ultralytics",
+            model="yolo26n",
+            size="n",
+            imgsz=params.imgsz,
+            epochs=params.epochs,
+            batch=2,
+            seed=42,
+            dataset_version="synth_smoke",
+            data_yaml=str(synth.yolo_yaml),
+            pretrained="yolo26n.yaml",
+            device=params.device,
+            workers=0,
+            snapshot_every=1,
+            keep_snapshots=3,
+        )
+        if params.hard_kill_subprocess:
+            _, part2 = run_subprocess_kill_and_resume(
+                train_cfg,
+                smoke_store,
+                interrupt_after_epoch=params.interrupt_after_epoch,
+            )
+        else:
+            part1 = train(
+                train_cfg,
+                store=smoke_store,
+                resume="auto",
+                stop_after_epoch=params.interrupt_after_epoch,
+            )
+            assert part1["status"] == "interrupted"
+            assert part1["completed_epoch"] == params.interrupt_after_epoch
+            part2 = train(train_cfg, store=smoke_store, resume="auto")
+
+        assert part2["status"] == "done"
+        assert part2["resumed"] is True
+        assert part2["completed_epoch"] == params.epochs
+        run_id = part2["run_id"]
+        ckpt_dir = smoke_store.train_checkpoints_dir(run_id)
+        best_pt = ckpt_dir / "best.pt"
+        assert best_pt.is_file() and (ckpt_dir / "last.pt").is_file()
+        csv_rows = list(csv.reader((smoke_store.train_run_dir(run_id) / "results.csv").open()))
+        assert len(csv_rows) == params.epochs + 1
+        steps.append(
+            SmokeStepResult(
+                name=f"train_and_resume_{params.level}",
+                passed=True,
+                detail=(
+                    f"run_id={run_id}, imgsz={params.imgsz}, "
+                    f"resumed_from={part2['resumed_from_epoch']}, "
+                    f"final_epoch={part2['completed_epoch']}, csv_epochs={params.epochs}"
+                ),
+            )
+        )
+
+        # 10. Evaluate trained YOLO26n weights via P3 harness (P4.7)
+        yolo_eval_dir = smoke_store.eval_run_dir(f"val_{run_id}")
+        yolo_eval_cfg = PipelineConfig.model_validate(
+            {
+                "detector": {
+                    "type": "yolo_ultralytics",
+                    "weights": str(best_pt),
+                    "imgsz": params.imgsz,
+                    "conf": 0.01,
+                    "device": params.device,
+                },
+                "sinks": [],
+            }
+        )
+        yolo_metrics = evaluate_detector_on_coco(
+            yolo_eval_cfg,
+            synth.coco_val,
+            synth.root / "images",
+            yolo_eval_dir,
+            split="val",
+            dataset_version="synth_smoke",
+            top_n_gallery=2,
+        )
+        assert (yolo_eval_dir / "run.json").is_file() and (yolo_eval_dir / "metrics.json").is_file()
+        steps.append(
+            SmokeStepResult(
+                name="eval_trained_yolo",
+                passed=True,
+                detail=f"backend={yolo_metrics['backend']}, mAP@0.5={yolo_metrics['map_50']:.4f}",
+            )
+        )
+
+        # 11. Export ONNX (opset 17 + parity check) -> register -> sync to temp laptop folder (P4.8)
+        onnx_path = smoke_store.train_run_dir(run_id) / "export" / "model.onnx"
+        export_res = export_ultralytics_to_onnx(best_pt, onnx_path, imgsz=params.imgsz, opset=17)
+        assert export_res.onnx_path.is_file() and export_res.parity_passed
+        reg = ModelRegistry(smoke_store.registry_path())
+        entry = ModelEntry(
+            id=f"yolo26n_n_{params.imgsz}_{run_id.split('_')[-1]}",
+            family="ultralytics",
+            size="n",
+            imgsz=params.imgsz,
+            run_id=run_id,
+            status="done",
+            weights_pt=best_pt.relative_to(smoke_store.root).as_posix(),
+            weights_onnx=onnx_path.relative_to(smoke_store.root).as_posix(),
+            sha256=sha256_file(best_pt),
+            onnx_sha256=export_res.onnx_sha256,
+            dataset_version="synth_smoke",
+            val_metrics={"map_50": yolo_metrics["map_50"]},
+            gpu_type=params.device,
+            train_time_s=float(part2.get("train_time_s", 0.0)),
+            license="AGPL-3.0",
+        )
+        reg.register(entry)
+        laptop_dir = tmp_root / "laptop_synced"
+        synced = sync_models(smoke_store, laptop_dir)
+        assert len(synced) == 1
+        laptop_reg = ModelRegistry(ArtifactStore(laptop_dir).registry_path())
+        assert [m.id for m in laptop_reg.list_models()] == [entry.id]
+        steps.append(
+            SmokeStepResult(
+                name="export_onnx_and_register",
+                passed=True,
+                detail=(
+                    f"opset={export_res.opset}, max_diff={export_res.max_abs_diff}, "
+                    f"synced_id={entry.id}"
                 ),
             )
         )

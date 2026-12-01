@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 from typing import Any
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from leafbot.core.registry import DETECTORS, register_builtin_plugins
 from leafbot.core.types import Detection, Frame
@@ -29,6 +31,16 @@ REQUIRED_INFO_KEYS: tuple[str, ...] = (
         ("classical_exg", {"type": "classical_exg", "variant": "exg_exr"}),
         ("classical_exg", {"type": "classical_exg", "variant": "hsv"}),
         ("classical_exg", {"type": "classical_exg", "variant": "watershed"}),
+        (
+            "yolo_ultralytics",
+            {
+                "type": "yolo_ultralytics",
+                "weights": "yolo26n.yaml",
+                "imgsz": 160,
+                "conf": 0.01,
+                "device": "cpu",
+            },
+        ),
     ],
 )
 def test_detector_contract(detector_name: str, cfg: dict[str, Any]) -> None:
@@ -68,3 +80,34 @@ def test_detector_contract(detector_name: str, cfg: dict[str, Any]) -> None:
             # Deterministic output on identical inputs
             assert d1.box_xyxy == d2.box_xyxy
             assert d1.score_raw == d2.score_raw
+
+
+@pytest.mark.parametrize(
+    ("detector_name", "pkg_name", "valid_cfg", "expected_license"),
+    [
+        ("rfdetr", "rfdetr", {"type": "rfdetr", "variant": "nano", "imgsz": 560}, "Apache-2.0"),
+        ("mmdet", "mmdet", {"type": "mmdet", "imgsz": 640}, "Apache-2.0"),
+    ],
+)
+def test_optional_detector_registration_and_lazy_import(
+    detector_name: str,
+    pkg_name: str,
+    valid_cfg: dict[str, Any],
+    expected_license: str,
+) -> None:
+    """Optional detectors validate strict configs, expose info(), and fail cleanly if absent."""
+    register_builtin_plugins()
+    assert detector_name in DETECTORS
+
+    det = DETECTORS.create(detector_name, valid_cfg)
+    info = det.info()
+    for key in REQUIRED_INFO_KEYS:
+        assert key in info
+    assert info["license"] == expected_license
+
+    with pytest.raises(ValidationError):
+        DETECTORS.validate_config(detector_name, {**valid_cfg, "unknown_key": 123})
+
+    if importlib.util.find_spec(pkg_name) is None:
+        with pytest.raises(ImportError, match=pkg_name):
+            det.load(valid_cfg)

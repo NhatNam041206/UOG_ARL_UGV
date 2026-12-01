@@ -165,10 +165,10 @@ from leafbot.data.cli import data_app  # noqa: E402
 app.add_typer(data_app, name="data")
 
 
-@app.command()
-def train() -> None:
-    """Run resumable Colab training queues and manage checkpoints (P4)."""
-    typer.echo("Training commands are stubbed in P1 and will be implemented in phase P4.")
+from leafbot.train.cli import models_app, train_app  # noqa: E402
+
+app.add_typer(train_app, name="train")
+app.add_typer(models_app, name="models")
 
 
 @app.command(name="eval")

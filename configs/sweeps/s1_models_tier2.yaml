@@ -1,0 +1,43 @@
+# Stage S1 (Tier 2) model comparison sweep (design plan section 3.1).
+# Run on Google Colab Pro after Tier 1 if GPU hours allow.
+name: s1_models_tier2
+base_config: ../train/base.yaml
+base:
+  tier: 2
+  epochs: 50
+  imgsz: 640
+  flip: F1
+  preprocess: P0
+  seed: 42
+
+runs:
+  - family: ultralytics
+    model: yolo26m
+    size: m
+    pretrained: yolo26m.pt
+
+  - family: ultralytics
+    model: yolo11s
+    size: s
+    pretrained: yolo11s.pt
+
+  - family: ultralytics
+    model: yolov8s
+    size: s
+    pretrained: yolov8s.pt
+
+  - family: rfdetr
+    model: rfdetr-s
+    size: S
+    imgsz: 512
+    pretrained: null
+
+  - family: mmdet
+    model: rtmdet-tiny
+    size: tiny
+    pretrained: null
+
+  - family: ultralytics
+    model: yolo26s-seg
+    size: s
+    pretrained: yolo26s-seg.pt
