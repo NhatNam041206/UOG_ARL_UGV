@@ -118,7 +118,7 @@ def test_colab_smoke_creates_and_cleans_temp_folder_under_artifact_root(
     monkeypatch.setattr(smoke_mod, "export_ultralytics_to_onnx", fake_export)
 
     steps = run_smoke(level="colab", skip_colab_check=True)
-    assert len(steps) == 11
+    assert len(steps) == 14  # 11 P1-P4 steps + 3 P6 steps
     assert all(s.passed for s in steps)
     assert observed["imgsz"] == 320
     assert observed["epochs"] == 3

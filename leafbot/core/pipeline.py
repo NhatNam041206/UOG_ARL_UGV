@@ -8,7 +8,8 @@ import time
 from collections.abc import Iterator
 from typing import Any
 
-from leafbot.confidence.reject import apply_confidence_and_reject
+from leafbot.confidence.calibrate import Calibrator, load_calibrator
+from leafbot.confidence.reject import RejectPolicy, apply_confidence_and_reject
 from leafbot.core.config import PipelineConfig
 from leafbot.core.registry import (
     DETECTORS,
@@ -45,6 +46,11 @@ class Pipeline:
         self.detector: Any = DETECTORS.create(cfg.detector.type, cfg.detector)
         self.tracker: Any = TRACKERS.create(cfg.tracker.type, cfg.tracker)
         self.sinks: list[Any] = [SINKS.create(sink.type, sink) for sink in cfg.sinks]
+        self.calibrator: Calibrator | None = (
+            load_calibrator(cfg.confidence.calibrator) if cfg.confidence.calibrator else None
+        )
+        self.reject_policy: RejectPolicy | None = self._build_reject_policy()
+        self.allow_truncated_crops: bool = False
 
         self.detector.load(cfg.detector.model_dump())
         if warmup_frames > 0:
@@ -53,6 +59,22 @@ class Pipeline:
         self.dropped_frames: int = 0
         self.processed_frames: int = 0
         self._stop_event = threading.Event()
+
+    def _build_reject_policy(self) -> RejectPolicy:
+        """Resolve RejectPolicy from calibrator metadata and explicit ConfidenceConfig fields."""
+        policy_data: dict[str, Any] = {}
+        cal_meta = getattr(self.calibrator, "meta", None) if self.calibrator is not None else None
+        if isinstance(cal_meta, dict):
+            if isinstance(cal_meta.get("reject_policy"), dict):
+                policy_data.update(cal_meta["reject_policy"])
+            elif "selected_threshold" in cal_meta:
+                policy_data["accept_threshold"] = float(cal_meta["selected_threshold"])
+        if (
+            "accept_threshold" in self.cfg.confidence.model_fields_set
+            or "accept_threshold" not in policy_data
+        ):
+            policy_data["accept_threshold"] = float(self.cfg.confidence.accept_threshold)
+        return RejectPolicy.model_validate(policy_data)
 
     def process_frame(self, frame: Frame, *, source_ms: float = 0.0) -> FrameResult:
         """Run one Frame through every stage and emit to all configured sinks."""
@@ -79,11 +101,21 @@ class Pipeline:
 
         with time_stage(timings_ms, "confidence"):
             detections, frame_status, frame_reject_reason = apply_confidence_and_reject(
-                detections, pre_frame, self.cfg.confidence
+                detections,
+                pre_frame,
+                self.cfg.confidence,
+                calibrator=self.calibrator,
+                reject_policy=self.reject_policy,
+                tracker=self.tracker if self.cfg.tracker.enabled else None,
             )
 
         with time_stage(timings_ms, "crops"):
-            selected_crops = select_crops(pre_frame, detections, self.cfg.crops)
+            selected_crops = select_crops(
+                pre_frame,
+                detections,
+                self.cfg.crops,
+                allow_truncated=self.allow_truncated_crops,
+            )
 
         pre_sink_total_ms = (time.perf_counter() - overall_start) * 1000.0 + source_ms
         timings_ms["total"] = round(pre_sink_total_ms, 4)

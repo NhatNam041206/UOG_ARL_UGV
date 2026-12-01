@@ -10,6 +10,7 @@ from typing import Any
 
 import yaml
 
+from leafbot.confidence.run_fit import fit_run_calibration
 from leafbot.core.config import PipelineConfig
 from leafbot.eval.coco_eval import evaluate_detector_on_coco
 from leafbot.export.onnx_export import export_ultralytics_to_onnx
@@ -185,6 +186,7 @@ def _post_train_artifacts(
         val_metrics["train_best_map50"] = run_outcome["best_val_map50"]
 
     eval_dir = store.eval_run_dir(f"val_{run_id}")
+    calibrator_rel: str | None = None
     if coco_val_json is not None and images_root is not None and coco_val_json.is_file():
         detector_plugin = FAMILY_TO_DETECTOR_PLUGIN.get(cfg.family, "dummy")
         det_cfg: dict[str, Any] = {"type": detector_plugin}
@@ -219,6 +221,22 @@ def _post_train_artifacts(
             }
         )
 
+        # P6.3/P6.4: fit calibrator + reject threshold on val detections of this run (val only).
+        calib_path = run_dir / "calibration" / "calibrator.json"
+        calib_summary = fit_run_calibration(eval_dir, coco_val_json, calib_path, split="val")
+        if calib_summary is not None:
+            calibrator_rel = calib_path.relative_to(store.root).as_posix()
+            val_metrics.update(
+                {
+                    "ece_before": calib_summary["ece_before"],
+                    "ece_after": calib_summary["ece_after"],
+                    "aurc_after": calib_summary["aurc_after"],
+                    "reject_target_met": calib_summary["reject"]["target_met"],
+                    "reject_threshold": calib_summary["reject"]["threshold"],
+                    "reject_coverage": calib_summary["reject"]["coverage"],
+                }
+            )
+
     onnx_rel: str | None = None
     onnx_hash: str | None = None
     if export_onnx and cfg.family == "ultralytics" and best_pt.is_file():
@@ -243,7 +261,7 @@ def _post_train_artifacts(
             weights_onnx=onnx_rel,
             sha256=sha256_file(best_pt),
             onnx_sha256=onnx_hash,
-            calibrator=None,
+            calibrator=calibrator_rel,
             dataset_version=cfg.dataset_version,
             val_metrics=val_metrics,
             gpu_type=str(run_outcome.get("device", "cpu")),
