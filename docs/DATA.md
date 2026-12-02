@@ -57,7 +57,6 @@ Current card download modes:
 | `verified-url` (`manual_download: false`) | `plantdoc` | Official GitHub `master.zip` archive verified via HTTP HEAD (`200 OK`, `application/zip`) |
 | `manual` (`manual_download: true`) | `fieldplant` | Roboflow Universe returns HTTP 403 to headless HEAD requests and no direct unauthenticated archive URL is verified (`homepage: null`; confirm Roboflow/Kaggle mirror from paper DOI `10.1109/ACCESS.2023.3263042`) |
 | `manual` (`manual_download: true`) | `rocole`, `bracot`, `bracol`, `blackgram` | Mendeley Data datasets require interactive browser/API tokens for archive downloads rather than static direct URLs. `blackgram` is uploaded by hand; its SHA-256 is pinned |
-| `manual` (`manual_download: true`) | `soycotton` | figshare (DOI 10.6084/m9.figshare.28466636, version 3). Uploaded by hand as `soycotton.zip`; the MD5 published for `SoyCotton.zip` is pinned and checked |
 | `manual` (`manual_download: true`) | `phenobench`, `growliflower`, `cvppp_lsc`, `komatsuna` | Hosted behind license acceptance, registration portals, or unverified archive filenames on academic servers |
 | `manual` (`manual_download: true`) | `releaf`, `acer_nigrum` | Direct Zenodo archive filenames/DOIs must be confirmed on the project portal before pinning |
 | `manual` (`manual_download: true`) | `openimages_negatives` | Sampled subset (~500 leaf-free backgrounds) generated via FiftyOne / Open Images downloader on Colab |
@@ -77,7 +76,7 @@ Supported `--format` values:
 | `voc` | FieldPlant, PlantDoc, black gram | Pascal VOC XML boxes, `original_class`, `truncated`, `difficult -> ignore=1`. Black gram sets `bind_by_stem` (see its section below) |
 | `labelbox` | RoCoLe | Labelbox v1/v2 polygons & boxes, `original_class`, `leaf_side` (`adaxial`/`abaxial`) |
 | `via` | BRACOT | VIA polygons, rects, ellipses, `_via_img_metadata`, `original_class` |
-| `coco` | Any multi-class COCO JSON; SoyCotton | Merges leaf classes to `leaf`, excludes background/weed. RLE masks (compressed or not) are decoded and written as polygons (`segmentation_source: rle`); image names are found under the images folder |
+| `coco` | Any multi-class COCO JSON | Merges leaf classes to `leaf`, excludes background/weed, preserves polygon masks; image names are found under the images folder |
 | `png_masks` | PhenoBench, GrowliFlower, ReLeaf, CVPPP LSC, KOMATSUNA | 8/16-bit integer ID masks & RGB color-coded instance masks -> polygons + tight boxes |
 
 Example conversion with optional 20-image visual sanity check (`--check-dir`):
@@ -99,8 +98,7 @@ Inspect the rendered overlay images in `--check-dir` (green = normal leaf, blue-
 ## Real archive layouts
 
 The public archives in the upload set (bracot, rocole, plantdoc, blackgram) were read from the zips themselves
-(the zips are not modified; the SHA-256 values are in `SHA256SUMS`). The SoyCotton layout is the published
-one and has not been checked against its zip yet (see its section). Each row lists what the converter reads and
+(the zips are not modified; the SHA-256 values are in `SHA256SUMS`). Each row lists what the converter reads and
 what it deliberately ignores. Layout rules live in `leafbot/data/convert/layouts.py`; they search
 recursively under `data/raw/<name>/`, so a single top-level folder is handled.
 
@@ -110,7 +108,6 @@ recursively under `data/raw/<name>/`, so a single top-level folder is handled.
 | `rocole` | `RoCoLe A robusta coffee leaf images dataset/Annotations/` (`RoCoLE-json.json`, `RoCoLE-coco.json`, `RoCoLE-csv.csv`, `RoCoLe-voc.tar.gz`, `RoCoLe-classes.xlsx`), `.../Photos/` (1,560 JPG) | `RoCoLE-json.json` (Labelbox v1: one `Leaf` polygon per row, `state`, `classification`) | `RoCoLE-coco.json` (URL file names, string ids: not readable by the COCO converter); CSV and VOC tar (same objects); class table |
 | `plantdoc` | `PlantDoc-Object-Detection-Dataset-master/TRAIN/` and `TEST/` (JPG and XML pairs), `train_labels.csv`, `test_labels.csv` | the XML files in both folders (Pascal VOC), resolved per folder | the CSVs (same boxes as the XML: 8,921 CSV rows = 8,921 XML objects) |
 | `blackgram` | `Dataset/Dataset/`: `Images/` (587 JPG, 1024x1024), `Annotations/VOC XML format/` (587 XML), `Annotations/YOLO format/` (587 txt and `Labels.txt`), `Annotations/Single CSV file/labels.csv` | the VOC XML files, each bound to the image with its own file name (`bind_by_stem`) | the YOLO txt (its boxes equal the XML exactly, 0 px) and the CSV (1 px off on 539 images); `Labels.txt` (names only) |
-| `soycotton` | Published layout (not checked): `SoyCotton.zip` with `annotations/coco.json` (RLE masks), 640 PNG 1600x1200 | `annotations/coco.json` anywhere under the folder | nothing known yet |
 
 **Split folders are information, not the test split.** Each image keeps `source_split` (`train`, `test`)
 and `source_annotation` in its COCO attributes, so the dataset's own folders are visible. The project does
@@ -182,17 +179,8 @@ folders; the project's group split is used.
 example `BG0581.xml` names `BG0582.jpg`. The boxes in each XML are the ones of its own file name (checked against
 the CSV and the YOLO copies). The layout therefore sets `bind_by_stem`: each XML is bound to the image with its own
 file name. The default VOC rule (the `<filename>`) would attach each of those seven sets of boxes to the neighbouring
-JPG; `tests/unit/test_blackgram_soycotton.py` shows it. The seven images are listed in `conversion_report.json`
+JPG; `tests/unit/test_blackgram_and_archives.py` shows it. The seven images are listed in `conversion_report.json`
 (`stale_xml_filename_images`) and keep the stale name as `xml_filename`.
-
-### SoyCotton (layout not checked yet)
-
-The figshare zip (`SoyCotton.zip`, 271,333,076 bytes, MD5 `843740e2...`, version 3, CC BY 4.0) was not on disk when
-this converter was written. Its layout is the published one: `annotations/coco.json` with RLE masks, 640 PNG at
-1600x1200, 7,221 soybean and 5,190 cotton leaf masks. The converter reads that file, decodes each RLE mask (the
-compressed string form and the list form; the decoder is checked against pycocotools), and writes the mask as
-polygons. The box is the JSON box when present and the mask box otherwise. No count is reported for SoyCotton yet:
-the first real conversion must be checked against this section.
 
 ### Missing or damaged archives
 
@@ -202,10 +190,9 @@ the first real conversion must be checked against this section.
   result carries the file size, the expected size and the advice to upload the file again through Google Drive.
   Extraction goes to `raw/<name>.partial` and is renamed only when it succeeded.
 - Expected sizes are pinned for plantdoc (994,774,747 bytes), rocole (2,245,588,288), bracot (1,232,829,574),
-  blackgram (73,637,452) and soycotton (271,333,076).
+  and blackgram (73,637,452).
 - `bracol`: the published Mendeley archive is a damaged zip (verified 2026-12-01: 1,407 local file headers, no
   end-of-archive record). It is not in the upload set and is not converted.
-- `soycotton`: the zip was not on disk when this was written. It is not converted until it is uploaded.
 - `rocole` and others: if a required annotation file is missing, conversion reports `failed` with the searched
   patterns and the first 25 names found in the folder.
 

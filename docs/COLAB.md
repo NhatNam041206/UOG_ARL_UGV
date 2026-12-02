@@ -135,8 +135,7 @@ The Drive route:
 The Drive-copy cell compares sizes, not checksums. The locate cell then checks the checksum wherever the card pins one.
 Without Drive, the copy is on the Colab local disk and is lost when the runtime disconnects.
 
-Sizes the cards pin (bytes): plantdoc 994,774,747; rocole 2,245,588,288; bracot 1,232,829,574; blackgram 73,637,452;
-soycotton 271,333,076 (its upload name is `soycotton.zip`; the figshare file is `SoyCotton.zip`).
+Sizes the cards pin (bytes): plantdoc 994,774,747; rocole 2,245,588,288; bracot 1,232,829,574; blackgram 73,637,452.
 
 ## 7. Known limits
 

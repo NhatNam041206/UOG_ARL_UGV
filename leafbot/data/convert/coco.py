@@ -14,7 +14,6 @@ from leafbot.data.coco_utils import (
     load_coco,
     save_coco,
 )
-from leafbot.data.convert.rle import is_rle, rle_to_polygons
 from leafbot.data.names import resolve_reference
 
 
@@ -28,8 +27,7 @@ def convert_coco_to_canonical(
     """Remap an arbitrary multi-class COCO JSON into canonical single-class `leaf` COCO JSON.
 
     Keeps polygon segmentations and saves original category names in
-    `annotation["attributes"]["original_class"]`. Run-length (RLE) masks are decoded and written as
-    polygons, so the canonical file holds polygons only. An image file name is resolved under
+    `annotation["attributes"]["original_class"]`. An image file name is resolved under
     `images_dir` (directly, then by base name) and stored relative to `images_dir`.
     """
     src = load_coco(coco_json)
@@ -85,24 +83,14 @@ def convert_coco_to_canonical(
 
         new_img_id = img_id_map[old_img_id]
         width, height = img_dims[new_img_id]
-        seg = ann.get("segmentation")
-        polygons: list[list[float]] = []
-        mask_box: tuple[float, float, float, float] | None = None
-        mask_area = 0.0
-        if is_rle(seg):
-            polygons, mask_box, mask_area = rle_to_polygons(seg)
         raw_bbox = ann.get("bbox")
-        if isinstance(raw_bbox, list) and len(raw_bbox) == 4:
-            source_box: list[float] | None = [float(v) for v in raw_bbox]
-        elif mask_box is not None:
-            source_box = list(mask_box)
-        else:
+        if not isinstance(raw_bbox, list) or len(raw_bbox) != 4:
             continue
         bbox = clip_bbox_xywh(
-            source_box[0],
-            source_box[1],
-            source_box[2],
-            source_box[3],
+            float(raw_bbox[0]),
+            float(raw_bbox[1]),
+            float(raw_bbox[2]),
+            float(raw_bbox[3]),
             width,
             height,
         )
@@ -112,7 +100,7 @@ def convert_coco_to_canonical(
         attrs = dict(ann.get("attributes") or {})
         attrs.setdefault("original_class", orig_class)
 
-        area = float(ann.get("area") or mask_area or (bbox[2] * bbox[3]))
+        area = float(ann.get("area") or (bbox[2] * bbox[3]))
         new_ann: dict[str, Any] = {
             "id": next_ann_id,
             "image_id": new_img_id,
@@ -124,11 +112,8 @@ def convert_coco_to_canonical(
             "truncated": bool(ann.get("truncated", is_border_truncated(bbox, width, height))),
             "attributes": attrs,
         }
-        if is_rle(seg):
-            attrs["segmentation_source"] = "rle"
-            if polygons:
-                new_ann["segmentation"] = polygons
-        elif seg:
+        seg = ann.get("segmentation")
+        if seg:
             new_ann["segmentation"] = seg
         coco["annotations"].append(new_ann)
         next_ann_id += 1
