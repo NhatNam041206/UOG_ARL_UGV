@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import gc
 import json
+import os
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -52,6 +53,36 @@ def _is_entry_eligible(entry: ModelEntry) -> bool:
     return entry.status == "done" and bool(entry.val_metrics)
 
 
+def _resolve_web_providers(
+    providers: list[str] | None = None,
+    cpu_only: bool | None = None,
+) -> tuple[list[str] | None, bool]:
+    """Resolve ONNX Runtime provider pinning and CPU-only mode from args or env vars.
+
+    Env vars:
+    - `LEAFBOT_WEB_CPU_ONLY=1` (or `true`/`yes`): pins ONNX Runtime to `CPUExecutionProvider`,
+      disables TensorRT engines, forces PyTorch fallback to `device='cpu'`, and skips CUDA cleanup.
+    - `LEAFBOT_WEB_PROVIDERS=CPUExecutionProvider` (comma-separated): explicit ORT provider list.
+    """
+    env_cpu = os.environ.get("LEAFBOT_WEB_CPU_ONLY", "").strip().lower() in {"1", "true", "yes"}
+    resolved_cpu = env_cpu if cpu_only is None else bool(cpu_only)
+
+    resolved_providers: list[str] | None = list(providers) if providers is not None else None
+    if resolved_providers is None:
+        raw_env = os.environ.get("LEAFBOT_WEB_PROVIDERS", "").strip()
+        if raw_env:
+            parsed = [p.strip() for p in raw_env.split(",") if p.strip()]
+            if parsed:
+                resolved_providers = parsed
+
+    if resolved_cpu and resolved_providers is None:
+        resolved_providers = ["CPUExecutionProvider"]
+    elif resolved_providers == ["CPUExecutionProvider"]:
+        resolved_cpu = True
+
+    return resolved_providers, resolved_cpu
+
+
 class ModelBusyError(RuntimeError):
     """The single resident-model slot is held by another job (image, video job, or live)."""
 
@@ -64,6 +95,8 @@ class PipelineService:
         store: ArtifactStore,
         *,
         configs_root: Path | None = None,
+        providers: list[str] | None = None,
+        cpu_only: bool | None = None,
     ) -> None:
         register_builtin_plugins()
         self.store = store
@@ -72,6 +105,7 @@ class PipelineService:
             if configs_root is not None
             else Path(__file__).resolve().parents[3] / "configs"
         )
+        self._ort_providers, self._cpu_only = _resolve_web_providers(providers, cpu_only)
         self._lock = threading.RLock()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="leafbot-web-infer")
         self._active_key: str | None = None
@@ -195,7 +229,7 @@ class PipelineService:
         onnx_path = self.resolve_weights_path(entry.weights_onnx)
 
         # Check laptop-local TensorRT engine next to ONNX or PT if trt plugin exists (P7.2)
-        if "trt" in DETECTORS:
+        if not self._cpu_only and "trt" in DETECTORS:
             candidates = []
             if onnx_path is not None:
                 candidates.append(onnx_path.with_suffix(".engine"))
@@ -206,18 +240,35 @@ class PipelineService:
                     return {"type": "trt", "weights": str(eng), "imgsz": entry.imgsz, "conf": 0.05}
 
         if family == "ultralytics":
+            # Prefer ONNX Runtime when exported weights and the `onnx` plugin are present.
+            if "onnx" in DETECTORS and onnx_path is not None and onnx_path.is_file():
+                det_cfg: dict[str, Any] = {
+                    "type": "onnx",
+                    "weights": str(onnx_path),
+                    "imgsz": entry.imgsz,
+                    "conf": 0.05,
+                    "license": entry.license,
+                }
+                if self._ort_providers is not None:
+                    det_cfg["providers"] = list(self._ort_providers)
+                return det_cfg
+
             # Ultralytics supports .pt directly (and .onnx if .pt absent)
             chosen = pt_path if (pt_path is not None and pt_path.is_file()) else onnx_path
             if chosen is None or not chosen.is_file():
                 raise FileNotFoundError(
                     f"Weights not found for registered model '{entry.id}': {entry.weights_pt}"
                 )
-            return {
+            det_cfg = {
                 "type": "yolo_ultralytics",
                 "weights": str(chosen),
                 "imgsz": entry.imgsz,
                 "conf": 0.05,
             }
+            if self._cpu_only:
+                det_cfg["device"] = "cpu"
+                det_cfg["half"] = False
+            return det_cfg
 
         if family == "rfdetr":
             chosen = pt_path
@@ -301,9 +352,19 @@ class PipelineService:
 
         if "detector" in ov and isinstance(ov["detector"], dict):
             # Allow safe inference knobs while preserving registered model type/weights
-            for allowed_key in ("conf", "iou", "max_det", "device", "half"):
-                if allowed_key in ov["detector"] and raw["detector"]["type"] == "yolo_ultralytics":
-                    raw["detector"][allowed_key] = ov["detector"][allowed_key]
+            det_type = raw["detector"]["type"]
+            if det_type == "yolo_ultralytics":
+                for allowed_key in ("conf", "iou", "max_det", "device", "half"):
+                    if allowed_key in ov["detector"]:
+                        if self._cpu_only and allowed_key in {"device", "half"}:
+                            continue
+                        raw["detector"][allowed_key] = ov["detector"][allowed_key]
+            elif det_type == "onnx":
+                for allowed_key in ("conf", "iou", "max_det", "providers"):
+                    if allowed_key in ov["detector"]:
+                        if self._cpu_only and allowed_key == "providers":
+                            continue
+                        raw["detector"][allowed_key] = ov["detector"][allowed_key]
 
         # TTA toggle wraps the registered detector in the registered `tta` plugin
         if ov.get("tta"):
@@ -328,7 +389,10 @@ class PipelineService:
                 self._active_pipeline = None
                 self._active_key = None
                 self._active_model_id = None
-                _release_gpu_memory()
+                if self._cpu_only:
+                    gc.collect()
+                else:
+                    _release_gpu_memory()
 
     def _get_or_load_image_pipeline(
         self,
@@ -464,4 +528,6 @@ class PipelineService:
             },
             "default_model_id": self.get_default_model_id(),
             "active_model_id": self.active_model_id,
+            "cpu_only": self._cpu_only,
+            "ort_providers": list(self._ort_providers) if self._ort_providers else None,
         }
