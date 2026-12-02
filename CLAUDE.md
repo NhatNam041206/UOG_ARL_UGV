@@ -19,4 +19,4 @@ Instructions for the agents working in this repository (AGY implements, Claude r
 - Claude reviews every phase handoff; fix its numbered list before moving on (max 3 rounds).
 - Do not commit, push, open PRs, or merge without explicit approval from the boss.
 - End each phase with a handoff report in docs/superpowers/handoffs/<YYYY-MM-DD>-<phase>/report.md using the template in the plan. List deviations instead of silently changing the design.
-- Current phase: P0 to P9b, colab, realdata, moredata and wslgpu are merged into main and approved. What is left needs the boss: the real locked test split, freeze approval, SoyCotton download, Mosquitto, field run, S1 to S5 sweeps. (Update this line at each handoff.)
+- Current phase: P0 to P9b, colab, realdata, moredata, wslgpu and rmsoy are merged into main and approved. What is left needs the boss: the real locked test split, freeze approval, Mosquitto, field run, S1 to S5 sweeps. (Update this line at each handoff.)
