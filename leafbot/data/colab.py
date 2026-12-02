@@ -22,7 +22,8 @@ import shutil
 import subprocess
 import sys
 import zipfile
-from pathlib import Path
+import zlib
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 BUNDLE_NAME = "leafbot-colab.zip"
@@ -459,16 +460,55 @@ def dataset_table_markdown(cards_dir: str | Path) -> str:
     return "\n".join(lines)
 
 
+DEFAULT_UPLOAD_DIR = "/content/data_zips"
+DEFAULT_DRIVE_ZIPS = "/content/drive/MyDrive/leafbot/data_zips"
+
+
+def _md5(path: Path) -> str:
+    digest = hashlib.md5(usedforsecurity=False)
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def upload_advice(
+    name: str,
+    *,
+    upload_dir: str | Path = DEFAULT_UPLOAD_DIR,
+    drive_dir: str | Path = DEFAULT_DRIVE_ZIPS,
+) -> str:
+    """What to do when an archive is damaged or incomplete: upload it again through Drive."""
+    # Colab paths are POSIX, also when this text is built on Windows.
+    target = PurePosixPath(str(upload_dir)) / f"{name}.zip"
+    source = PurePosixPath(str(drive_dir)) / f"{name}.zip"
+    return (
+        "The archive is incomplete or damaged, so it was not extracted. Upload it again:\n"
+        f"  1. Upload the whole file to Google Drive as {source} (Drive for desktop or the Drive\n"
+        "     web page). Wait until the upload is finished.\n"
+        f'  2. Copy it into Colab: !cp "{source}" "{target}"  (or turn on USE_DRIVE and run the\n'
+        "     Drive-copy cell in Step 3, which copies it for you).\n"
+        "  3. Run this dataset's cell again."
+    )
+
+
 def locate_dataset(
     name: str,
     *,
-    upload_dir: str | Path = "/content/data_zips",
+    upload_dir: str | Path = DEFAULT_UPLOAD_DIR,
     artifact_root: str | Path,
     cards_dir: str | Path,
+    drive_dir: str | Path = DEFAULT_DRIVE_ZIPS,
 ) -> dict[str, Any]:
-    """Find `<upload_dir>/<name>.zip`, check SHA-256 if pinned, extract, and write SOURCE.md.
+    """Find `<upload_dir>/<name>.zip`, check it, extract it, and write SOURCE.md.
 
-    A missing archive is reported and skipped; nothing is faked.
+    The checks, in order: the file size against the card (`expected_zip_bytes`), MD5 and SHA-256
+    when the card pins them, and that the archive can be read. A damaged archive is reported with a
+    status (`size_mismatch`, `md5_mismatch`, `sha_mismatch`, `bad_zip`) and the advice to upload it
+    again; it is never extracted and never raises. A missing archive is reported and skipped.
+
+    Extraction goes to `<raw>.partial` and is renamed to `<raw>` only when it succeeded, so an
+    interrupted or failed run never leaves a folder that looks already present.
     """
     card = load_card(name, cards_dir)
     dest = raw_dir(artifact_root, name)
@@ -482,21 +522,67 @@ def locate_dataset(
             "expected": str(zip_path),
             "instructions": " ".join(card.manual_instructions.split()),
         }
+    file_bytes = zip_path.stat().st_size
+    expected_bytes = card.expected_zip_bytes
+    base: dict[str, Any] = {
+        "name": name,
+        "file": str(zip_path),
+        "file_bytes": file_bytes,
+        "expected_bytes": expected_bytes,
+    }
+
+    def advice() -> str:
+        return upload_advice(name, upload_dir=upload_dir, drive_dir=drive_dir)
+
+    if expected_bytes is not None and file_bytes != expected_bytes:
+        return {**base, "status": "size_mismatch", "advice": advice()}
+
+    pinned_md5 = {f.filename: f.md5 for f in card.files if f.md5}
+    expected_md5 = pinned_md5.get(zip_path.name)
+    if expected_md5:
+        actual_md5 = _md5(zip_path)
+        if actual_md5 != expected_md5.lower():
+            return {
+                **base,
+                "status": "md5_mismatch",
+                "expected": expected_md5,
+                "actual": actual_md5,
+                "advice": advice(),
+            }
+
     digest = _sha256(zip_path)
     pinned = {f.filename: f.sha256 for f in card.files if f.sha256}
     if pinned:
         expected = pinned.get(zip_path.name)
         if expected and expected.lower() != digest:
             return {
-                "name": name,
+                **base,
                 "status": "sha_mismatch",
                 "expected": expected,
                 "actual": digest,
+                "advice": advice(),
             }
         sha_note = "verified against the card" if expected else "card pins other files; not checked"
     else:
         sha_note = "not pinned in the card: SHA-256 recorded only"
-    _safe_extract(zip_path, dest)
+    if expected_bytes is not None:
+        sha_note += f"; size matches the card ({expected_bytes} bytes)"
+    if expected_md5:
+        sha_note += "; MD5 verified against the card"
+
+    partial = dest.with_name(dest.name + ".partial")
+    if partial.exists():
+        shutil.rmtree(partial)  # left over from an interrupted run; this function's own temp folder
+    try:
+        _safe_extract(zip_path, partial)
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as exc:
+        shutil.rmtree(partial, ignore_errors=True)
+        return {
+            **base,
+            "status": "bad_zip",
+            "reason": f"{type(exc).__name__}: {exc}",
+            "advice": advice(),
+        }
     source = [
         f"# Dataset Source: {name}",
         "",
@@ -504,12 +590,15 @@ def locate_dataset(
         f"- Group / task: {card.group} / {card.task}",
         f"- License: {card.license}",
         f"- Homepage: {card.homepage or 'not given'}",
-        f"- Archive: `{zip_path.name}` ({zip_path.stat().st_size} bytes)",
+        f"- Archive: `{zip_path.name}` ({file_bytes} bytes)",
         f"- SHA-256: `{digest}` ({sha_note})",
         f"- Extracted (UTC): {_now()}",
         "",
     ]
-    (dest / "SOURCE.md").write_text("\n".join(source), encoding="utf-8")
+    (partial / "SOURCE.md").write_text("\n".join(source), encoding="utf-8")
+    if dest.exists():
+        dest.rmdir()  # an empty folder from an older run; the rename needs the target to be absent
+    partial.rename(dest)
     return {
         "name": name,
         "status": "extracted",
@@ -517,6 +606,66 @@ def locate_dataset(
         "sha256": digest,
         "sha_note": sha_note,
     }
+
+
+def print_locate_result(result: dict[str, Any]) -> None:
+    """Print one `locate_dataset` result for the notebook. Damaged archives print the advice."""
+    name = result["name"]
+    status = result["status"]
+    if status in {"extracted", "already_present"}:
+        print(f"[{name}] {status}: {result['path']}")
+        return
+    if status == "missing":
+        print(f"[{name}] missing: {result['expected']} (skipped; this dataset is not used).")
+        if result.get("instructions"):
+            print(f"  Card: {result['instructions']}")
+        return
+    if status == "size_mismatch":
+        print(
+            f"[{name}] SIZE MISMATCH: {result['file']} is {result['file_bytes']} bytes, the card "
+            f"expects {result['expected_bytes']} bytes. The upload is truncated or not the "
+            "published file. Nothing was extracted."
+        )
+    elif status == "bad_zip":
+        print(
+            f"[{name}] BAD ZIP: {result['file']} ({result['file_bytes']} bytes) cannot be read "
+            f"({result['reason']}). Nothing was extracted."
+        )
+    else:
+        print(
+            f"[{name}] {status.upper()}: {result['file']} has checksum {result['actual']}, "
+            "the card "
+            f"expects {result['expected']}. Nothing was extracted."
+        )
+    print(result["advice"])
+
+
+def copy_zips_from_drive(
+    *,
+    cards_dir: str | Path,
+    upload_dir: str | Path = DEFAULT_UPLOAD_DIR,
+    drive_dir: str | Path = DEFAULT_DRIVE_ZIPS,
+) -> list[dict[str, Any]]:
+    """Copy `<drive_dir>/<name>.zip` to `<upload_dir>/<name>.zip` where the local copy is missing or
+    has another size (a truncated upload). Local files that already match are left alone."""
+    Path(upload_dir).mkdir(parents=True, exist_ok=True)
+    results: list[dict[str, Any]] = []
+    for name in list_card_names(cards_dir):
+        src = Path(drive_dir) / f"{name}.zip"
+        dst = Path(upload_dir) / f"{name}.zip"
+        if not src.is_file():
+            results.append({"name": name, "status": "not_on_drive"})
+            continue
+        if dst.is_file() and dst.stat().st_size == src.stat().st_size:
+            results.append({"name": name, "status": "up_to_date", "bytes": src.stat().st_size})
+            continue
+        tmp = dst.with_name(dst.name + ".part")
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+        results.append({"name": name, "status": "copied", "bytes": dst.stat().st_size})
+        print(f"[{name}] copied {src} -> {dst} ({dst.stat().st_size} bytes)")
+    print("Drive copy:", ", ".join(f"{r['name']}={r['status']}" for r in results))
+    return results
 
 
 def convert_to_canonical(
@@ -543,6 +692,7 @@ def convert_to_canonical(
         }
     from leafbot.data.coco_utils import save_coco
     from leafbot.data.convert.layouts import (
+        bind_by_stem_for,
         convert_inputs,
         count_raw_objects,
         discover_inputs,
@@ -556,7 +706,9 @@ def convert_to_canonical(
         return {"name": name, "status": "failed", "reason": str(exc)}
     images_root = images_root_for(src, name)
     try:
-        coco, parts = convert_inputs(src, images_root, card.format, inputs)
+        coco, parts = convert_inputs(
+            src, images_root, card.format, inputs, bind_by_stem=bind_by_stem_for(name)
+        )
     except Exception as exc:  # noqa: BLE001 - report the converter error, keep going
         return {"name": name, "status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
     from leafbot.data.orientation import annotate_label_frames
@@ -567,6 +719,7 @@ def convert_to_canonical(
     boxes = len(coco.get("annotations", []))
     ignore = sum(1 for a in coco.get("annotations", []) if int(a.get("ignore", 0) or 0))
     truncated = sum(1 for a in coco.get("annotations", []) if a.get("truncated"))
+    stale = [i for i in coco.get("images", []) if "xml_filename" in (i.get("attributes") or {})]
     report = {
         "dataset": name,
         "format": card.format,
@@ -581,6 +734,10 @@ def convert_to_canonical(
         "images_root": str(images_root),
         "label_frames": frames["counts"],
         "ambiguous_frame_images": frames["ambiguous"],
+        "stale_xml_filename_images": [
+            {"file_name": i["file_name"], "xml_filename": i["attributes"]["xml_filename"]}
+            for i in stale
+        ],
     }
     (out_coco.parent / "conversion_report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"

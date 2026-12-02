@@ -33,6 +33,8 @@ class DatasetFileSpec(BaseModel):
     url: str | None = None
     url_status: Literal["verified", "unverified"] = "unverified"
     sha256: str | None = None
+    # MD5 as published by the host (for example figshare). Checked only when the card pins it.
+    md5: str | None = None
     extract: bool = False
 
 
@@ -61,6 +63,9 @@ class DatasetCard(BaseModel):
     manual_instructions: str = ""
     expected_images: int | None = None
     expected_annotations: int | None = None
+    # Size in bytes of the archive as published (or as measured from the archive on disk). A
+    # `<name>.zip` of another size is reported as `size_mismatch` (for example a truncated upload).
+    expected_zip_bytes: int | None = None
     count_status: Literal["verified", "report", "recount"] = "report"
     notes: str = ""
 

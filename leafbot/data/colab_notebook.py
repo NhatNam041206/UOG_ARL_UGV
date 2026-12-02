@@ -180,6 +180,16 @@ download, and where to upload the archive. Each dataset has its own cell below: 
 
 Datasets that are not uploaded are reported as `missing` and skipped.
 
+**A damaged or incomplete upload is reported, not extracted.** Each archive is checked against the size
+published in its card (`size_mismatch`), against its MD5 or SHA-256 when the card pins one (`md5_mismatch`,
+`sha_mismatch`), and by reading the zip (`bad_zip`, for example a file cut off during the upload). The cell
+then prints what to do. The usual cause is an upload that did not finish, so upload the file again.
+
+**Upload through Google Drive (recommended for large archives).** Upload each archive to Google Drive as
+`MyDrive/leafbot/data_zips/<dataset>.zip` (in the Drive folder that `DRIVE_PATH` points to, plus `/data_zips`).
+With `USE_DRIVE = True`, the Drive-copy cell below copies the archives to `/content/data_zips` when the local
+copy is missing or has another size. Or copy one file by hand with `!cp`, as the advice in the cell shows.
+
 """
 
 STEP3_DEMO_CODE = """
@@ -188,6 +198,19 @@ from leafbot.data.colab import generate_demo_datasets  # noqa: E402
 
 if DEMO_SYNTHETIC:
     generate_demo_datasets(ARTIFACT_ROOT, seed=SEED)
+"""
+
+STEP3_DRIVE_CODE = """
+# Drive copy (only when USE_DRIVE is True): MyDrive/leafbot/data_zips/<dataset>.zip is copied to
+# /content/data_zips when the local copy is missing or another size. Matching files are kept.
+from leafbot.data.colab import copy_zips_from_drive  # noqa: E402
+
+if USE_DRIVE:
+    copy_zips_from_drive(
+        cards_dir=CARDS_DIR,
+        upload_dir=UPLOAD_DIR,
+        drive_dir=f"{DRIVE_PATH}/data_zips",
+    )
 """
 
 STEP4_MD = """
@@ -372,17 +395,25 @@ def build_notebook(cards_dir: str | Path) -> dict[str, Any]:
     ]
     cells += [_md(STEP1_MD), _code(STEP1_CODE), _code(STEP1_PIP), _code(STEP1_CHECK)]
     cells += [_md(STEP2_MD), _code(STEP2_CODE)]
-    cells += [_md(STEP3_MD + dataset_table_markdown(cards_dir)), _code(STEP3_DEMO_CODE)]
+    cells += [
+        _md(STEP3_MD + dataset_table_markdown(cards_dir)),
+        _code(STEP3_DEMO_CODE),
+        _code(STEP3_DRIVE_CODE),
+    ]
     for name in names:
         cells.append(
             _code(
-                "from leafbot.data.colab import locate_dataset  # noqa: E402\n\n"
-                "print(\n"
+                "from leafbot.data.colab import (  # noqa: E402\n"
+                "    locate_dataset,\n"
+                "    print_locate_result,\n"
+                ")\n\n"
+                "print_locate_result(\n"
                 "    locate_dataset(\n"
                 f"        {name!r},\n"
                 "        upload_dir=UPLOAD_DIR,\n"
                 "        artifact_root=ARTIFACT_ROOT,\n"
                 "        cards_dir=CARDS_DIR,\n"
+                '        drive_dir=f"{DRIVE_PATH}/data_zips",\n'
                 "    )\n"
                 ")\n"
             )

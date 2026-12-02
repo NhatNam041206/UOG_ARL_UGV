@@ -22,6 +22,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,9 @@ class Layout:
     images_subdir: str | None = None
     evidence: str = ""
     ignored: tuple[str, ...] = field(default=())
+    # VOC only: bind each XML to the image with the same file name (stem) when its <filename>
+    # names another file. Used where the archive has stale <filename> elements (see blackgram).
+    bind_by_stem: bool = False
 
 
 LAYOUTS: dict[str, Layout] = {
@@ -85,6 +89,37 @@ LAYOUTS: dict[str, Layout] = {
             "RoCoLE-coco.json (URL file names, string ids)",
             "RoCoLE-csv.csv and RoCoLe-voc.tar.gz (same 1,560 objects)",
             "RoCoLe-classes.xlsx (class table)",
+        ),
+    ),
+    # Black gram Mendeley zip: Dataset/Dataset/Images (587 JPG, 1024x1024) and three annotation
+    # copies of the same 4,771 boxes: VOC XML (integer corners, object names LA/LB/LC), YOLO txt
+    # (normalised, Labels.txt holds the class names) and one labels.csv. The XML is read because it
+    # has integer corners and names every object. Checked on the archive: the YOLO boxes equal the
+    # XML boxes exactly (0 px, same 4,771 objects); the CSV is 1 px off on 539 images (48 exact).
+    # Seven XML files (BG0581 to BG0587) name a different JPG in <filename> (the next number), so
+    # each XML is bound to the image with its own file name (bind_by_stem).
+    "blackgram": Layout(
+        fmt="voc",
+        dir_names=("VOC XML format",),
+        bind_by_stem=True,
+        evidence=(
+            "blackgram zip: Dataset/Dataset/Annotations/VOC XML format/*.xml, 587 files, 4,771 "
+            "objects; Images/ holds 587 JPG"
+        ),
+        ignored=(
+            "YOLO format/*.txt (same boxes, normalised; Labels.txt holds the class names)",
+            "Single CSV file/labels.csv (same boxes, 4,771 rows, 1 px rounding)",
+        ),
+    ),
+    # SoyCotton figshare zip (published layout, not yet checked against the archive; the zip was
+    # not on disk when this was written): annotations/coco.json with RLE masks, 640 PNG 1600x1200,
+    # classes soybean and cotton leaves. The COCO converter turns each mask into a polygon.
+    "soycotton": Layout(
+        fmt="coco",
+        file_names=("coco.json",),
+        evidence=(
+            "published layout (figshare 28466636 v3): annotations/coco.json with RLE masks, "
+            "7,221 soybean and 5,190 cotton leaf masks; not verified against the archive"
         ),
     ),
     # Local captures: no real leaf_local archive has been inspected yet, so no layout details are
@@ -230,23 +265,34 @@ _CONVERTERS: dict[str, Callable[..., dict[str, Any]]] = {
 
 
 def convert_inputs(
-    raw_root: str | Path, images_root: str | Path, fmt: str, inputs: list[Path]
+    raw_root: str | Path,
+    images_root: str | Path,
+    fmt: str,
+    inputs: list[Path],
+    *,
+    bind_by_stem: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Convert each input and merge into one canonical COCO with unique ids.
 
     `raw_root` is the extraction folder (used for the reported input paths), `images_root` is what
-    canonical `file_name` values are relative to. Returns (merged COCO, per-input summaries).
+    canonical `file_name` values are relative to. `bind_by_stem` is passed to the VOC converter
+    (see `Layout.bind_by_stem`). Returns (merged COCO, per-input summaries).
     """
     root = Path(raw_root)
     img_root = Path(images_root)
     if fmt not in _CONVERTERS:
         raise ValueError(f"No converter for format {fmt!r}")
+    convert_one: Callable[[Path, Path], dict[str, Any]]
+    if fmt == "voc":
+        convert_one = partial(convert_voc_to_coco, bind_by_stem=bind_by_stem)
+    else:
+        convert_one = _CONVERTERS[fmt]
     merged = empty_coco("Merged real-archive annotations (canonical single-class leaf)")
     summaries: list[dict[str, Any]] = []
     image_offset = 0
     ann_offset = 0
     for src in inputs:
-        part = _CONVERTERS[fmt](src, img_root)
+        part = convert_one(src, img_root)
         rel_src = str(src.relative_to(root)).replace("\\", "/")
         split = _split_of(src, root)
         id_map: dict[int, int] = {}
@@ -275,6 +321,12 @@ def convert_inputs(
     if problems:
         raise ValueError(f"merged canonical COCO is invalid: {problems[:3]}")
     return merged, summaries
+
+
+def bind_by_stem_for(dataset: str) -> bool:
+    """Whether the dataset's layout binds VOC XML files to images by file name (see `Layout`)."""
+    layout = LAYOUTS.get(dataset)
+    return bool(layout and layout.bind_by_stem)
 
 
 def images_root_for(raw_root: str | Path, dataset: str) -> Path:

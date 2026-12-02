@@ -37,7 +37,8 @@ changes are **not** in the zip.
    `leafbot-colab.zip`. It lands in `/content`. (Optional: check `SHA256SUMS` the same way.)
 4. **Upload the datasets you have (optional).** In the file panel, create the folder `/content/data_zips`
    (right-click > New folder), then upload each archive there as `<dataset>.zip`. The names are listed in
-   Step 3 of the notebook. A dataset you do not upload is listed as `missing` and skipped.
+   Step 3 of the notebook. A dataset you do not upload is listed as `missing` and skipped. A damaged or incomplete upload is reported and
+   never extracted; section 6a says what to do.
 5. **Run all cells.** *Runtime > Run all*. Each step prints what it did. Before Step 2, the settings form fields
    appear on the right of the cell.
 
@@ -96,13 +97,45 @@ In that COCO, each `file_name` is relative to the extraction root, so write it a
 enables the plant and session group split.
 
 **The real archives are not flat.** Each dataset zip has a top folder (for example `bracot-data/`,
-`RoCoLe A robusta coffee leaf images dataset/`, `PlantDoc-Object-Detection-Dataset-master/`), and the annotation
+`RoCoLe A robusta coffee leaf images dataset/`, `PlantDoc-Object-Detection-Dataset-master/`, `Dataset/` for black gram), and the annotation
 files sit in subfolders. The converters search recursively under `data/raw/<name>/` with per-dataset rules, so
 you upload the zip unchanged. The layouts, the counts and what each converter reads are in
 `docs/DATA.md` under "Real archive layouts". If a required file is missing, the step reports the patterns it
 searched and the names it found.
 
 Datasets with format `classification` or `images_only` have no boxes; they are reported and not used for box EDA.
+
+## 6a. Damaged or incomplete archives, and the Google Drive route
+
+A large archive can be cut off during an upload. The notebook never extracts such a file. Step 3 prints one status
+per dataset:
+
+| Status | Meaning |
+|---|---|
+| `extracted`, `already_present` | The archive is in place |
+| `missing` | No `<dataset>.zip` in `/content/data_zips`; the dataset is skipped |
+| `size_mismatch` | The file size is not the size the card publishes (an incomplete upload, or not the published file) |
+| `md5_mismatch`, `sha_mismatch` | The checksum is not the one the card pins |
+| `bad_zip` | The zip cannot be read, for example its end-of-archive record is missing |
+
+For `size_mismatch` and `bad_zip` the cell prints the advice: upload the whole file to Google Drive as
+`MyDrive/leafbot/data_zips/<dataset>.zip`, then copy it to `/content/data_zips/`. Nothing is extracted in these
+cases, and nothing is deleted either: the file stays where it is until you upload it again.
+
+The Drive route:
+
+1. Upload the archive to Google Drive (Drive for desktop or the Drive web page). Wait until the upload has finished.
+2. In Step 2 set `USE_DRIVE = True`. The Drive-copy cell in Step 3 copies every `MyDrive/leafbot/data_zips/<dataset>.zip`
+   that is missing in `/content/data_zips` or has another size. Local files of the same size are left alone.
+3. Or copy one file by hand in a Colab cell:
+   `!cp "/content/drive/MyDrive/leafbot/data_zips/<dataset>.zip" "/content/data_zips/<dataset>.zip"`
+4. Run that dataset's cell in Step 3 again.
+
+The Drive-copy cell compares sizes, not checksums. The locate cell then checks the checksum wherever the card pins one.
+Without Drive, the copy is on the Colab local disk and is lost when the runtime disconnects.
+
+Sizes the cards pin (bytes): plantdoc 994,774,747; rocole 2,245,588,288; bracot 1,232,829,574; blackgram 73,637,452;
+soycotton 271,333,076 (its upload name is `soycotton.zip`; the figshare file is `SoyCotton.zip`).
 
 ## 7. Known limits
 

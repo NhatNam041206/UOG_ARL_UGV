@@ -13,6 +13,7 @@ manual_instructions: >-
   and place the archive under $ARTIFACT_ROOT/data/raw/bracot/.
 expected_images: 300
 expected_annotations: null
+expected_zip_bytes: 1232829574
 count_status: report
 notes: >-
   Arabica coffee canopy field photos annotated as VGG Image Annotator (VIA) polygons. Real

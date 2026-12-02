@@ -1,0 +1,31 @@
+name: blackgram
+group: A
+task: T1
+format: voc
+license: CC BY 4.0
+version: "1"
+homepage: https://data.mendeley.com/datasets/45djgf3p96/1
+files:
+  - filename: blackgram.zip
+    sha256: a92cc6fe1753f365471e0834708d261c53328bb5cbfa9d4e4b86279192afd3a8
+manual_download: true
+manual_instructions: >-
+  Open the Mendeley Data page https://data.mendeley.com/datasets/45djgf3p96/1 in a browser and download
+  the dataset archive (73,637,452 bytes; the SHA-256 is pinned in this card). Upload it as blackgram.zip (the
+  name the upload step expects): /content/data_zips/blackgram.zip.
+expected_images: 587
+expected_annotations: 4771
+expected_zip_bytes: 73637452
+count_status: verified
+notes: >-
+  Black gram (Vigna mungo) leaves in the field, 587 JPG at 1024x1024 (EXIF orientation 1 on all of them).
+  Published as Mendeley data v1, CC BY 4.0. Real archive (SHA-256 a92cc6fe..., read 2026-12-02): top folder
+  `Dataset/Dataset/` with `Images/` (587 JPG), `Annotations/VOC XML format/` (587 XML, 4,771 objects),
+  `Annotations/YOLO format/` (587 txt; `Labels.txt` holds the names LA, LB, LC) and
+  `Annotations/Single CSV file/labels.csv` (4,771 rows). The converter reads the VOC XML, which has integer
+  corners and the object names (kept as `original_class`: LA 976, LB 2,359, LC 1,436; all mapped to the
+  single class `leaf`). Checked: the YOLO boxes equal the XML boxes exactly; the CSV is 1 px off on 539 images
+  (48 exact). One XML object has zero height (BG0559, 1 LB box), so the converter drops it: 4,770 boxes.
+  Seven XML files (BG0581 to BG0587) name the next JPG in `<filename>`; each XML is bound to the image with
+  its own name. No split folders: the group split of the project is used. The meaning of LA, LB and LC is
+  not documented in the archive.
