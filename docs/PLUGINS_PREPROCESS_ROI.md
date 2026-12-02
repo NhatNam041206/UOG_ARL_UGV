@@ -141,7 +141,9 @@ detector:
 
 ---
 
-## 4. Sweep Configs (S3, S4, S5)
+## 4. Sweep Configs (S3, S4, S5 — Not Yet Run)
+
+These YAML files record the planned S3–S5 ablation grids (`stage: S3/S4/S5`, referencing `configs/pipeline/default.yaml`). They have **not yet been executed** and use an ablation spec schema distinct from the `TrainRunConfig` sweeps (`s0_first_run`, `s1_models_tier1`, `s1_models_tier2`, `s2_imgsz`) consumed by `leafbot train queue`:
 
 - `configs/sweeps/s3_preprocess.yaml`: varies `preprocess.method` over `[none, clahe_lab, grayworld, auto_gamma, msrcr, bilateral, exg_mask]` on `val`.
 - `configs/sweeps/s4_roi.yaml`: varies `roi` over `full`, `static`, `vegetation`, and `tiling` (`2x2`, 20% overlap, WBF) on `val`.
@@ -151,7 +153,7 @@ detector:
 
 ## 5. Adding a New Preprocess or ROI Plugin (4 Steps)
 
-*(Note: link or merge this section into `docs/ADDING_A_METHOD.md` after P4 lands.)*
+See [ADDING_A_METHOD.md](ADDING_A_METHOD.md) for the full plugin and trainer walkthrough. Summary for preprocess and ROI plugins:
 
 1. Create a module under `leafbot/preprocess/<name>.py` or `leafbot/roi/<name>.py` with a `StrictConfig` (`extra="forbid"`) Pydantic model specifying `method: Literal["<name>"]` (preprocess) or `type: Literal["<name>"]` (ROI).
 2. Decorate the plugin class with `@PREPROCESSORS.register("<name>", config_model=...)` or `@ROIS.register("<name>", config_model=...)` and implement the protocol (`transform_image` + `process` for preprocess; `extract` + `remap` for ROI).

@@ -1,11 +1,12 @@
 # Leafbot Vision Setup Guide
 
-This guide covers setting up the two supported environments for `leafbot-vision`:
+This guide covers setting up the environments for `leafbot-vision`:
 
-1. **Google Colab Pro (training):** runs all dataset preparation, model training, sweeps, and validation evaluation using the `[train]` extra.
-2. **Laptop (inference & web app):** runs real-time inference, laptop latency benchmarks, TensorRT engine builds, and the offline FastAPI web application using the `[web]` or `[web,trt]` extras.
+1. **WSL2 Linux GPU (local training & inference):** runs dataset preparation, GPU training (`leafbot train local`), evaluation, ONNX export, and the web app on a local NVIDIA GPU without Google Drive — see [LOCAL_WSL.md](LOCAL_WSL.md) (`scripts/wsl_setup.sh`, `scripts/constraints_linux.txt`).
+2. **Google Colab (cloud training):** runs dataset preparation, model training, sweeps, and validation evaluation via the upload bundle (`[train,web]`) — see [COLAB.md](COLAB.md). *(Note: real Google Colab hardware execution has not yet been verified; offline headless tests pass.)*
+3. **Laptop / Windows (inference, tests & web app):** runs CPU/CUDA inference, latency benchmarks, and the offline FastAPI web application (`[web]` or `[train,web,dev]`; see [WEB_APP.md](WEB_APP.md) and [DEMO.md](DEMO.md)).
 
-All datasets, weights, runs, and recordings live under `ARTIFACT_ROOT` (`MyDrive/leafbot/` on Google Drive). Never store images, videos, or model weights inside this repository.
+All datasets, weights, runs, and recordings live under `ARTIFACT_ROOT` (for example `~/leafbot-run/artifacts` on WSL2 ext4, `/content/drive/MyDrive/leafbot` on Colab, or a local synced folder on the laptop). Never store images, videos, or model weights inside this repository.
 
 ---
 
@@ -54,9 +55,9 @@ Run the following steps inside a Colab notebook (with GPU runtime selected):
 
 ---
 
-## 3. Environment B: Laptop (Inference & Web App)
+## 3. Environment B: Laptop / Windows (Inference, Tests & Web App)
 
-The laptop runs inference, TensorRT builds, latency benchmarking, and the offline web app. Never run long training jobs on the laptop.
+The Windows laptop environment runs inference, tests, latency benchmarking, and the offline web app. For local GPU training on the same laptop, use WSL2 Linux ext4 ([LOCAL_WSL.md](LOCAL_WSL.md)).
 
 ### 3.1 Create a Python 3.11 virtual environment
 
@@ -76,9 +77,9 @@ python -m pip install --upgrade pip
 
 ### 3.2 Install PyTorch (CUDA for RTX 3050 Ti, or CPU fallback)
 
-If you have an NVIDIA GPU with CUDA 12.x drivers, install CUDA-enabled PyTorch before installing `leafbot`:
+If you have an NVIDIA GPU with CUDA 12.x drivers, install CUDA-enabled PyTorch before installing `leafbot` (the WSL2 GPU setup in [LOCAL_WSL.md](LOCAL_WSL.md) uses `cu128` for `torch==2.9.1+cu128`):
 ```bash
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 ```
 For CPU-only development and unit testing:
 ```bash
@@ -129,7 +130,7 @@ pytest
 
 | Symptom | Likely Cause | Fix |
 |---|---|---|
-| `torch.cuda.is_available()` is `False` on RTX 3050 Ti | CPU-only `torch` wheel installed (e.g. `2.x+cpu`) | Reinstall PyTorch from the CUDA wheel index (`--index-url https://download.pytorch.org/whl/cu124`) and verify `nvidia-smi`. |
+| `torch.cuda.is_available()` is `False` on RTX 3050 Ti | CPU-only `torch` wheel installed (e.g. `2.x+cpu`) | Reinstall PyTorch from the CUDA wheel index (`--index-url https://download.pytorch.org/whl/cu128` for PyTorch 2.9.1) or use WSL2 ([LOCAL_WSL.md](LOCAL_WSL.md)), and verify `nvidia-smi`. |
 | `onnxruntime` only lists `CPUExecutionProvider` | CPU `onnxruntime` installed alongside or instead of `onnxruntime-gpu` | Uninstall `onnxruntime`, then install `onnxruntime-gpu` (included in `[trt]`) matching your CUDA/cuDNN version. |
 | `tensorrt` fails to install or import on Windows | CUDA / TensorRT runtime libraries not on `PATH` or incompatible wheel | Install NVIDIA CUDA Toolkit + cuDNN matching your driver, or use `[web]` without `[trt]` and fall back to ONNX Runtime CUDA / CPU. |
 | `pycocotools` fails to build from source on Windows | Missing C++ build tools for older `pycocotools` versions | Upgrade `pip` (`python -m pip install --upgrade pip`) so prebuilt `pycocotools>=2.0.7` wheels for Python 3.11 are selected. |

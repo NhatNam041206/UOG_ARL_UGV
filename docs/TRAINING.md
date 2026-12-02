@@ -10,7 +10,7 @@ repository never stores datasets, checkpoints, ONNX files, or run folders.
 
 ## 1. Google Drive / `ARTIFACT_ROOT` Layout
 
-`leafbot/storage.py` resolves `ARTIFACT_ROOT` from the `ARTIFACT_ROOT` environment variable, falling back to `/content/drive/MyDrive/leafbot` when running on Colab or `./artifacts` locally.
+`leafbot/storage.py` resolves `ARTIFACT_ROOT` from `--artifact-root` or the `ARTIFACT_ROOT` environment variable, falling back to `/content/drive/MyDrive/leafbot` when running on Colab and raising `RuntimeError` locally when unset.
 
 ```text
 $ARTIFACT_ROOT/
@@ -37,15 +37,15 @@ $ARTIFACT_ROOT/
     leaderboard.csv
 ```
 
-All checkpoint and metadata writes to Drive use atomic copy/write (`<dest>.tmp.<pid>` + `fsync` + `os.replace`) so a sudden Colab disconnect never leaves a half-written checkpoint.
+All checkpoint and metadata writes to Drive use atomic copy/write (`<parent>/.<name>.<pid>.<uuid8>.tmp` + `fsync` + `os.replace`) so a sudden Colab disconnect never leaves a half-written checkpoint.
 
 ---
 
 ## 2. Colab Setup
 
-The upload bundle and the one-notebook flow (no git clone, optional Drive) are in [COLAB.md](COLAB.md). The sections below describe the same queue in more detail.
+The recommended upload-bundle notebook is `notebooks/leafbot_colab_train_eda.ipynb` (see [COLAB.md](COLAB.md)); the legacy Drive-clone notebook is `notebooks/leafbot_train_compare.ipynb`. *(Note: neither notebook has been executed on real Google Colab hardware yet; local GPU training has been verified on WSL2 — see [LOCAL_WSL.md](LOCAL_WSL.md).)*
 
-Open `notebooks/leafbot_train_compare.ipynb` in Google Colab (Pro GPU runtime recommended: T4 / L4 / A100):
+With `notebooks/leafbot_train_compare.ipynb` in Google Colab (Pro GPU runtime recommended: T4 / L4 / A100):
 
 1. **Section 0 (Settings):** Set `sweep` (e.g. `s1_models_tier1`), `dataset_version`, `retry_failed`, `max_hours`, `git_ref`, `repo_url`, and `artifact_root`.
 2. **Section 1 (Setup):** Mounts Google Drive, checks out `git_ref`, runs `pip install -e ".[train]"`, and prints GPU name and free VRAM.

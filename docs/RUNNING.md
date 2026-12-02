@@ -103,9 +103,9 @@ Every source plugin validates its keys strictly (`extra="forbid"`). Mistyped key
 |---|---|---|
 | `image` | `path`, `width`, `height`, `session_id`, `camera_id`, `timestamp` | Yields 1 frame from a single image file |
 | `folder` | `path`, `glob`, `extensions`, `fps`, `width`, `height`, `session_id`, `camera_id`, `max_frames` | Yields sorted images from a directory |
-| `video` | `path`, `width`, `height`, `session_id`, `camera_id`, `max_frames` | Reads video via OpenCV, preserving FPS and timestamps |
-| `camera` | `device`, `width`, `height`, `fps`, `flip_h`, `flip_v`, `rotate` (`0\|90\|180\|270`), `camera_config`, `session_id`, `camera_id`, `max_frames` | Live OpenCV camera capture with orientation correction |
-| `replay` | `path`, `session_id`, `camera_id`, `max_frames` | Replays JPEG frames and exact timestamps from `index.csv` |
+| `video` | `path`, `width`, `height`, `session_id`, `camera_id`, `max_frames`, `pace`, `pace_speed` | Reads video via OpenCV, preserving FPS and timestamps |
+| `camera` | `device`, `width`, `height`, `fps`, `flip_h`, `flip_v`, `rotate` (`0\|90\|180\|270`), `camera_config`, `session_id`, `camera_id`, `max_frames` | Live OpenCV camera capture with orientation correction (not yet verified on physical camera) |
+| `replay` | `path`, `session_id`, `camera_id`, `max_frames`, `pace`, `pace_speed` | Replays JPEG frames and exact timestamps from `index.csv` |
 
 ---
 

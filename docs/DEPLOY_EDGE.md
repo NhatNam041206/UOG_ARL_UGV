@@ -1,12 +1,15 @@
 # Deploying to the edge laptop (P7)
 
 Audience: operator. Scope: export to ONNX, TensorRT engine build, the real-time runner, power settings,
-the fallback chain, and the MQTT output. Inference runs on the laptop only; models come from the
-synced registry; training never runs here.
+the fallback chain, and the MQTT output. Edge inference loads models strictly from the synced registry
+(`registry/models.yaml`); training runs separately on Colab ([COLAB.md](COLAB.md)) or in WSL2 Linux
+GPU ([LOCAL_WSL.md](LOCAL_WSL.md)).
 
-Every command below was executed on the development machine (Windows 11, Python 3.11, ONNX Runtime
-1.28.0 CPU provider) unless it is marked **BLOCKED**, which means it could not run and the reason is
-the actual output.
+Every command below was executed on the Windows development environment (Windows 11, Python 3.11, ONNX
+Runtime 1.28.0 CPU provider) unless marked **BLOCKED**, which means it could not run there and the reason
+is the actual output. For verified CUDA PyTorch (`torch==2.9.1+cu128`) and ONNX Runtime CUDA
+(`onnxruntime-gpu==1.26.0`) runs on the same laptop inside WSL2 Ubuntu 22.04, see [LOCAL_WSL.md](LOCAL_WSL.md).
+TensorRT FP16 on a real field device and a real Mosquitto broker remain **not verified**.
 
 ## 0. What this machine has
 
@@ -164,7 +167,7 @@ Topic `leafbot/vision/leaves`, schema 1 (the same record as the JSONL sink, desi
 
 ```yaml
 sinks:
-  - {type: mqtt, host: 192.168.1.20, port: 1883, topic: leafbot/vision/leaves, qos: 0, queue_size: 256}
+  - {type: mqtt, host: <broker-host>, port: 1883, topic: leafbot/vision/leaves, qos: 0, queue_size: 256}
 ```
 
 Behavior:

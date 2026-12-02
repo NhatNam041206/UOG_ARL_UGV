@@ -17,7 +17,7 @@ Edge deployment details (ONNX export, TensorRT, the real-time runner, MQTT) are 
 
 - **Design:** one model is resident at a time. Image inference, a video job, and a live session share one model slot. A second request gets HTTP 409 and names the holder (`docs/WEB_APP.md`, section 4).
 - **Checks:** stop the live session before starting a video job or Compare. Prefer smaller models or input sizes, and turn off TTA (`tta: false`).
-- **Status:** **Not yet observed** on the 4 GB GPU. The slot and cache-release code is tested with a synthetic model. Torch in this environment is the CPU build (`torch.cuda.is_available()` is False), so no GPU run has been made here.
+- **Status:** **Not yet observed** on the web app's 4 GB GPU inference path. The slot and cache-release code is tested with a synthetic model. On Windows, torch is the CPU build (`torch.cuda.is_available()` is False); inside WSL2 Ubuntu 22.04 ([LOCAL_WSL.md](LOCAL_WSL.md)), CUDA PyTorch and ONNX Runtime CUDA are verified, and the web demo runs CPU-only while GPU training is active ([DEMO.md](DEMO.md)).
 
 ## Low FPS
 
@@ -27,7 +27,7 @@ Edge deployment details (ONNX export, TensorRT, the real-time runner, MQTT) are 
 - **Dropped frames on file playback:** realtime mode reads a file as fast as possible unless `source.pace: true` is set. The smoke test shows this (`pipeline_video_realtime: processed=2, dropped=13`, unpaced). Use `pace: true` (and `pace_speed`) to play files at their own frame rate.
 - **Reduce cost:** preprocessing (for example Retinex or NL-means), tiling ROI, and TTA each add per-frame time. Remove them one at a time and re-measure.
 - **Power:** keep the laptop plugged in with the best-performance power mode, and record it by hand in the run folder (`DEPLOY_EDGE.md`, section 4d).
-- **Status:** the counters and both benchmarks are implemented and tested. The 10 FPS target has **not been met** on this machine: a CPU run reached 3.3 to 3.6 FPS (`DEPLOY_EDGE.md`, section 4c). The GPU measurement is **not yet observed**.
+- **Status:** the counters and both benchmarks are implemented and tested. On the Windows CPU stack, a 640px ONNX run reached 3.3 to 3.6 FPS (`DEPLOY_EDGE.md`, section 4c). Inside WSL2 Ubuntu 22.04 with `onnxruntime-gpu` CUDA, GPU latency is verified ([LOCAL_WSL.md](LOCAL_WSL.md)); **TensorRT FP16 on a real field device** is **not yet measured**.
 
 ## TensorRT engine build
 

@@ -1,7 +1,7 @@
 # Leafbot Vision Web Demo Guide
 
 This guide covers running the offline **Leafbot Vision** web application (`leafbot web`) against
-the WSL2 artifact store (`/home/nhatnam/leafbot-run/artifacts`), including **CPU-only mode** while
+the WSL2 artifact store (`~/leafbot-run/artifacts`), including **CPU-only mode** while
 GPU training is active and how to switch back to GPU acceleration once training finishes.
 
 ---
@@ -21,7 +21,7 @@ completely off the GPU and light on RAM:
 ### Start Detached in WSL from Windows PowerShell
 
 ```powershell
-$bashCmd = 'export CUDA_VISIBLE_DEVICES="" LEAFBOT_WEB_CPU_ONLY=1 LEAFBOT_WEB_PROVIDERS=CPUExecutionProvider OMP_NUM_THREADS=4; source ~/leafbot-run/env.sh; cd /mnt/d/GW_UNIVERSITY/ARL/UGV/leafbot-vision-demo; echo WEB_WSL_PID=$$ >> /mnt/d/GW_UNIVERSITY/ARL/UGV/web_demo.log; exec python -m leafbot.cli web --host 127.0.0.1 --port 8000 --artifact-root ~/leafbot-run/artifacts >> /mnt/d/GW_UNIVERSITY/ARL/UGV/web_demo.log 2>&1'
+$bashCmd = 'export CUDA_VISIBLE_DEVICES="" LEAFBOT_WEB_CPU_ONLY=1 LEAFBOT_WEB_PROVIDERS=CPUExecutionProvider OMP_NUM_THREADS=4; source ~/leafbot-run/env.sh; cd <repo-wsl-path>; echo WEB_WSL_PID=$$ >> <log-dir-wsl>/web_demo.log; exec python -m leafbot.cli web --host 127.0.0.1 --port 8000 --artifact-root ~/leafbot-run/artifacts >> <log-dir-wsl>/web_demo.log 2>&1'
 $escaped = $bashCmd.Replace('"', '\"')
 $p = Start-Process -FilePath wsl.exe -WindowStyle Hidden -PassThru -ArgumentList "-d Ubuntu-22.04 -- bash -lc `"$escaped`""
 Write-Host "Started web demo wsl.exe PID=$($p.Id)"
@@ -34,7 +34,7 @@ Then open in your Windows browser: **http://localhost:8000** (WSL2 automatically
 
 ```powershell
 # Inspect server logs
-Get-Content D:\GW_UNIVERSITY\ARL\UGV\web_demo.log -Tail 30
+Get-Content <log-dir>\web_demo.log -Tail 30
 
 # Stop the uvicorn process cleanly inside WSL
 wsl -d Ubuntu-22.04 -- bash -lc "pkill -f 'leafbot.cli web --host 127.0.0.1 --port 8000'"
@@ -60,7 +60,7 @@ Once the WSL GPU training chain finishes and VRAM is free:
 ```bash
 # Inside WSL (after training ends)
 source ~/leafbot-run/env.sh
-cd /mnt/d/GW_UNIVERSITY/ARL/UGV/leafbot-vision-demo
+cd <repo-wsl-path>
 python -m leafbot.cli web --host 127.0.0.1 --port 8000 --artifact-root ~/leafbot-run/artifacts
 ```
 
@@ -81,7 +81,7 @@ Invoke-RestMethod http://localhost:8000/api/configs
 | Route | Page | What it does |
 | --- | --- | --- |
 | `/live` (default `/`) | **Live** | Streams real-time MJPEG overlays and WebSocket detections from `camera:<id>`, `video:<path>`, or `replay:<session>` using the single resident model slot. Includes FPS pacing, live leaf count, and optional session recording. Stop the session to free the model slot for `/image` or `/video`. |
-| `/image` | **Image** | Upload one or more images (or pick val samples), run inference with the selected registered model, inspect per-leaf confidence scores (calibrated when `calibrator.json` is attached), timing breakdown (`preprocess`, `detector`, `postprocess`), and download the rendered overlay PNG. |
+| `/image` | **Image** | Upload one or more images, run inference with the selected registered model, inspect per-leaf confidence scores (calibrated when `calibrator.json` is attached), timing breakdown (`preprocess`, `detector`, `postprocess`), and view/download the rendered overlay PNG and JSON results. |
 | `/video` | **Video** | Upload an `.mp4` clip to the single-worker background job queue; poll progress via `/api/jobs/{job_id}`, view aggregate leaf count / FPS summary, and download `overlay.mp4` and `results.jsonl`. |
 | `/compare` | **Compare** | Side-by-side comparison of two registered models or override configs on the same uploaded image, executed sequentially on the single model slot. |
 | `/leaderboard` | **Leaderboard** | Table of all validation evaluations under `runs/eval/` sorted by `mAP@0.5`, with links to PR curves, reliability diagrams, and failure galleries (val split only — the test split stays locked). |

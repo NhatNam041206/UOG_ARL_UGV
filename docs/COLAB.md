@@ -50,7 +50,7 @@ Settings (Step 2 form fields):
 | `USE_DRIVE` | `False` | Mount Google Drive and store checkpoints there. Recommended |
 | `DRIVE_PATH` | `/content/drive/MyDrive/leafbot` | ARTIFACT_ROOT when Drive is used |
 | `DATASET_VERSION` | `colab_v1` | Name of the training data version |
-| `SWEEP` | `s1_models_tier1` | Training sweep from `configs/sweeps/` |
+| `SWEEP` | `s0_first_run` | Training sweep from `configs/sweeps/` (`s0_first_run`, `s1_models_tier1`, `s1_models_tier2`, `s2_imgsz`, `demo_tiny`) |
 | `MAX_HOURS` | `1.0` | The queue stops starting new runs after this; run the cell again to resume |
 | `SEED` | `42` | Seed for splits, sample grids, and training |
 | `DEMO_SYNTHETIC` | `False` | Generate synthetic datasets and run the tiny CPU sweep (no real data) |
@@ -145,4 +145,4 @@ Sizes the cards pin (bytes): plantdoc 994,774,747; rocole 2,245,588,288; bracot 
   are still kept in the same split.
 - The test split is written for the record in Step 5 and never loaded in this notebook. It is opened once, in
   the P9 final test.
-- See the report of the phase for what was verified and what was not verified on real Colab hardware.
+- **Real Colab run not verified:** the generated notebook (`notebooks/leafbot_colab_train_eda.ipynb`) has been tested offline with `OFF_COLAB = True` on synthetic data; execution on real Google Colab GPU hardware and Drive mount has **not yet been verified**.
