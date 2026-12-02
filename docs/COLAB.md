@@ -7,7 +7,8 @@ runtime disconnects.
 
 The notebook does the whole chain: unpack, install, dataset upload, conversion, EDA for every dataset,
 training data preparation, a smoke test, resumable training, evaluation on val, the leaderboard, the ONNX
-export, and a results download.
+export, and a results download. To run the same chain locally on a WSL2 GPU without Google Drive, see
+[LOCAL_WSL.md](LOCAL_WSL.md).
 
 ## 1. Build the bundle (once per commit, on the laptop)
 

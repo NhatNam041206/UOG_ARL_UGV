@@ -115,6 +115,9 @@ def benchmark_realtime(
 
     total = frames + warmup
     pipeline = Pipeline(bench_cfg)
+    # Prime detector session/CUDA kernels before starting paced capture so cold-start latency
+    # does not consume a short paced clip.
+    pipeline.detector.warmup(1)
     # The configured source (a camera by default) is replaced before any frame is read.
     source = PacedVideoSource(clip, fps=source_fps, max_frames=total)
     pipeline.source = source

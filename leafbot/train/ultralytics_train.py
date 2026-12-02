@@ -46,7 +46,7 @@ def pick_batch_size(device: str | None, imgsz: int) -> int:
 
 def resolve_device(requested: str | None) -> str:
     """Return explicit device or auto-detect `'0'` (CUDA) else `'cpu'`."""
-    if requested is not None:
+    if requested is not None and requested != "auto":
         return requested
     try:
         import torch

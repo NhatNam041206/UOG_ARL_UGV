@@ -821,20 +821,28 @@ def run_smoke(
                 ),
             )
         )
+        p7_det: dict[str, Any] = {
+            "type": "onnx",
+            "weights": str(p7_export.onnx_path),
+            "imgsz": 160,
+        }
+        if params.level == "cpu":
+            p7_det["providers"] = ["CPUExecutionProvider"]
         p7_cfg = PipelineConfig.model_validate(
             {
                 "source": {"type": "image", "path": str(synth.sample_image)},
-                "detector": {
-                    "type": "onnx",
-                    "weights": str(p7_export.onnx_path),
-                    "imgsz": 160,
-                },
+                "detector": p7_det,
                 "sinks": [],
             }
         )
-        p7_results = Pipeline(p7_cfg).run()
+        p7_pipe = Pipeline(p7_cfg)
+        p7_results = p7_pipe.run()
         assert len(p7_results) == 1
-        assert p7_results[0].backend == "onnxruntime-cpu"  # CUDA is not present on this machine
+        if params.level == "cpu":
+            assert p7_results[0].backend == "onnxruntime-cpu"
+        else:
+            assert p7_results[0].backend in {"onnxruntime-cuda", "onnxruntime-cpu"}
+            assert p7_results[0].backend == p7_pipe.detector.name
         steps.append(
             SmokeStepResult(
                 name="p7_onnx_cpu_pipeline",

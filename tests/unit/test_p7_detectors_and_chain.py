@@ -267,7 +267,13 @@ def _synthetic_frames(n: int = 2) -> list[Frame]:
 
 def test_onnx_detector_runs_on_cpu_with_contract_and_determinism(random_onnx_640: Path) -> None:
     register_builtin_plugins()
-    cfg = {"type": "onnx", "weights": str(random_onnx_640), "imgsz": 640, "conf": 0.05}
+    cfg = {
+        "type": "onnx",
+        "weights": str(random_onnx_640),
+        "imgsz": 640,
+        "conf": 0.05,
+        "providers": [ORT_CPU],
+    }
     det = DETECTORS.create("onnx", cfg)
     det.load(cfg)
     det.warmup(1)
@@ -289,15 +295,56 @@ def test_onnx_detector_runs_on_cpu_with_contract_and_determinism(random_onnx_640
     for key in ("name", "params", "imgsz", "precision", "weights_hash", "license"):
         assert key in info
     assert info["weights_hash"].startswith("sha256:")
-    assert info["engine"]["providers_selected"] == [ORT_CPU]  # CUDA not present here
+    assert info["engine"]["providers_selected"] == [ORT_CPU]
     assert det.name == "onnxruntime-cpu"
+
+
+def test_onnx_detector_auto_selects_cuda_when_bound_else_cpu(random_onnx_640: Path) -> None:
+    register_builtin_plugins()
+    cfg = {"type": "onnx", "weights": str(random_onnx_640), "imgsz": 640, "conf": 0.05}
+    det = DETECTORS.create("onnx", cfg)
+    det.load(cfg)
+    bound = det._session.get_providers()
+    expected = "onnxruntime-cuda" if bound and bound[0] == ORT_CUDA else "onnxruntime-cpu"
+    assert det.name == expected
+    assert det.info()["engine"]["providers_selected"] == bound
+
+
+def test_onnx_detector_names_from_bound_session_provider(
+    random_onnx_640: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RV01-003(b): if ORT silently falls back to CPU, detector name must reflect bound provider."""
+    import onnxruntime as ort
+
+    from leafbot.detectors.onnx_det import OnnxDetector, OnnxDetectorConfig
+
+    class _FakeInput:
+        name = "images"
+
+    class _FallbackSession:
+        def __init__(self, _path: str, providers: list[str]) -> None:
+            self.requested = list(providers)
+
+        def get_providers(self) -> list[str]:
+            return [ORT_CPU]
+
+        def get_inputs(self) -> list[_FakeInput]:
+            return [_FakeInput()]
+
+    monkeypatch.setattr(ort, "get_available_providers", lambda: [ORT_CUDA, ORT_CPU])
+    monkeypatch.setattr(ort, "InferenceSession", _FallbackSession)
+
+    det = OnnxDetector(OnnxDetectorConfig(weights=str(random_onnx_640), imgsz=640))
+    det.load({})
+    assert det.name == "onnxruntime-cpu"
+    assert det.info()["engine"]["providers_selected"] == [ORT_CPU]
 
 
 def test_onnx_detector_explicit_unavailable_provider_fails(random_onnx_640: Path) -> None:
     from leafbot.detectors.onnx_det import OnnxDetector, OnnxDetectorConfig
 
     det = OnnxDetector(
-        OnnxDetectorConfig(weights=str(random_onnx_640), providers=["TensorrtExecutionProvider"])
+        OnnxDetectorConfig(weights=str(random_onnx_640), providers=["NonExistentExecutionProvider"])
     )
     with pytest.raises(BackendUnavailable):
         det.load({})
@@ -318,11 +365,17 @@ def test_trt_detector_falls_back_to_onnx_on_this_machine(
     }
     det = DETECTORS.create("trt", cfg)
     det.load(cfg)
-    assert det.name == "onnxruntime-cpu"
     engine = det.info()["engine"]
-    assert engine["stage"] == "onnxruntime-cpu"
     assert engine["attempts"][0]["stage"] == "tensorrt"
     assert engine["attempts"][0]["status"] == "unavailable"
+    assert det._onnx is not None
+    bound = det._onnx._session.get_providers()
+    expected = "onnxruntime-cuda" if bound and bound[0] == ORT_CUDA else "onnxruntime-cpu"
+    assert det.name == expected
+    if ORT_CUDA in ort_available_providers():
+        assert engine["stage"] == "onnxruntime-cuda"
+    else:
+        assert engine["stage"] == "onnxruntime-cpu"
     dets = det.detect(_synthetic_frames(1))
     assert len(dets) == 1
 
@@ -335,17 +388,155 @@ def test_trt_detector_without_any_backend_fails(tmp_path: Path) -> None:
         det.load({})
 
 
-# ------------------------------------------------------------------ TensorRT build (BLOCKED here)
+# ------------------------------------------------------------------ TensorRT build
 
 
 def test_tensorrt_build_is_blocked_here_with_a_clear_reason(
-    tmp_path: Path, random_onnx_640: Path
+    tmp_path: Path, random_onnx_640: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if importlib.util.find_spec("tensorrt") is not None:  # pragma: no cover - laptop only
-        pytest.fail("tensorrt is installed here: the BLOCKED build test does not apply")
+    import sys
+
+    monkeypatch.setitem(sys.modules, "tensorrt", None)
     with pytest.raises(BackendUnavailable, match="BLOCKED"):
         build_fp16_engine(random_onnx_640, tmp_path / "x.engine", fp16=True)
     assert not (tmp_path / "x.engine").exists()  # never writes a placeholder engine
+
+
+def test_trt_build_fp16_supports_trt10_and_trt11_builders(
+    tmp_path: Path, random_onnx_640: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RV01-003(a): TRT 10 respects platform_has_fast_fp16; TRT 11 uses strongly-typed FP16 ONNX."""
+    import sys
+    import types
+
+    import leafbot.export.trt_build as trt_build_mod
+
+    class _FakeConfig:
+        def __init__(self) -> None:
+            self.flags: list[object] = []
+            self.workspace = 0
+
+        def set_memory_pool_limit(self, _pool: object, limit: int) -> None:
+            self.workspace = limit
+
+        def set_flag(self, flag: object) -> None:
+            self.flags.append(flag)
+
+    class _FakeParser:
+        num_errors = 0
+
+        def __init__(self, _net: object, _logger: object) -> None:
+            self.parsed_path: str | None = None
+
+        def parse_from_file(self, path: str) -> bool:
+            self.parsed_path = path
+            return True
+
+    # 1. TensorRT 10 builder with platform_has_fast_fp16=False raises BackendUnavailable
+    class _Trt10NoFp16Builder:
+        platform_has_fast_fp16 = False
+
+        def __init__(self, _logger: object) -> None:
+            pass
+
+        def create_network(self, _flags: int) -> object:
+            return object()
+
+        def create_builder_config(self) -> _FakeConfig:
+            return _FakeConfig()
+
+    trt10 = types.ModuleType("tensorrt")
+    trt10.Logger = type("Logger", (), {"WARNING": 1, "__init__": lambda self, lvl: None})  # type: ignore[attr-defined]
+    trt10.Builder = _Trt10NoFp16Builder  # type: ignore[attr-defined]
+    trt10.OnnxParser = _FakeParser  # type: ignore[attr-defined]
+    trt10.BuilderFlag = type("BuilderFlag", (), {"FP16": "FP16"})  # type: ignore[attr-defined]
+    trt10.MemoryPoolType = type("MemoryPoolType", (), {"WORKSPACE": 1})  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "tensorrt", trt10)
+    with pytest.raises(BackendUnavailable, match="fast FP16"):
+        build_fp16_engine(random_onnx_640, tmp_path / "no_fp16.engine", fp16=True)
+
+    # 2. TensorRT 11 builder (no platform_has_fast_fp16, no BuilderFlag.FP16)
+    seen_flags: list[int] = []
+
+    class _Trt11Builder:
+        def __init__(self, _logger: object) -> None:
+            pass
+
+        def create_network(self, flags: int) -> object:
+            seen_flags.append(flags)
+            return object()
+
+        def create_builder_config(self) -> _FakeConfig:
+            return _FakeConfig()
+
+        def build_serialized_network(self, _net: object, _cfg: object) -> bytes:
+            return b"FAKE_TRT11_FP16_ENGINE"
+
+    converted_calls: list[Path] = []
+
+    def _fake_convert(src: Path, dst: Path) -> Path:
+        converted_calls.append(src)
+        dst.write_bytes(src.read_bytes())
+        return dst
+
+    import importlib.machinery
+
+    trt11 = types.ModuleType("tensorrt")
+    trt11.__spec__ = importlib.machinery.ModuleSpec("tensorrt", None)
+    trt11.__version__ = "11.5.0.63"  # type: ignore[attr-defined]
+    trt11.Logger = type("Logger", (), {"WARNING": 1, "__init__": lambda self, lvl: None})  # type: ignore[attr-defined]
+    trt11.Builder = _Trt11Builder  # type: ignore[attr-defined]
+    trt11.OnnxParser = _FakeParser  # type: ignore[attr-defined]
+    trt11.BuilderFlag = type("BuilderFlag", (), {"TF32": "TF32"})  # type: ignore[attr-defined]
+    trt11.NetworkDefinitionCreationFlag = type(  # type: ignore[attr-defined]
+        "NetworkDefinitionCreationFlag", (), {"STRONGLY_TYPED": 2}
+    )
+    trt11.MemoryPoolType = type("MemoryPoolType", (), {"WORKSPACE": 1})  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "tensorrt", trt11)
+    monkeypatch.setattr(trt_build_mod, "_convert_onnx_to_fp16", _fake_convert)
+
+    out_engine = tmp_path / "trt11_fp16.engine"
+    info = build_fp16_engine(random_onnx_640, out_engine, fp16=True)
+    assert out_engine.read_bytes() == b"FAKE_TRT11_FP16_ENGINE"
+    assert info["fp16"] is True
+    assert info["fp16_mode"] == "strongly_typed_fp16_onnx"
+    assert seen_flags == [2]
+    assert converted_calls == [random_onnx_640]
+
+
+def test_version_fallbacks_for_gpu_distributions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """RV01-003(c): ort_version, tensorrt_status, engine_version_info, run_record use GPU dists."""
+    import importlib.metadata
+
+    from leafbot.eval.run_record import collect_library_versions
+    from leafbot.runtime.backends import ort_version
+
+    real_version = importlib.metadata.version
+
+    def _fake_version(name: str) -> str:
+        if name in {"onnxruntime", "tensorrt"}:
+            raise importlib.metadata.PackageNotFoundError(name)
+        if name == "onnxruntime-gpu":
+            return "1.26.0"
+        if name == "tensorrt-cu12":
+            return "11.5.0.63"
+        return real_version(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", _fake_version)
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name: object() if name in {"onnxruntime", "tensorrt"} else None,
+    )
+
+    assert ort_version() == "1.26.0"
+    avail, trt_ver, _ = tensorrt_status()
+    assert avail is True and trt_ver == "11.5.0.63"
+    info = engine_version_info()
+    assert info["onnxruntime"] == "1.26.0"
+    assert info["tensorrt"] == "11.5.0.63"
+    lib_vers = collect_library_versions()
+    assert lib_vers["onnxruntime"] == "1.26.0"
 
 
 def test_engine_version_info_reports_installed_components() -> None:
@@ -358,6 +549,7 @@ def test_engine_version_info_reports_installed_components() -> None:
         "onnxruntime_providers",
     ):
         assert key in info
-    assert info["onnxruntime"] is not None  # installed here
-    assert info["tensorrt"] is None  # not installed here (BLOCKED for TensorRT)
+    assert info["onnxruntime"] is not None
+    has_trt = importlib.util.find_spec("tensorrt") is not None
+    assert (info["tensorrt"] is not None) == has_trt
     assert ORT_CPU in info["onnxruntime_providers"]
