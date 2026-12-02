@@ -113,6 +113,7 @@ Follow the priority tiers from `docs/plans/leaf-detection-pipeline-plan.md`:
 3. `configs/sweeps/s2_imgsz.yaml` — Input-size sweep (`416`, `512`, `640`) for the top-3 S1 models.
 
 Use `leafbot train status --sweep <path>` to monitor `minutes_per_epoch` and estimated hours left (`ETA_H`), and pass `--max-hours` to avoid mid-epoch runtime eviction.
+For continuous progress reports, offline HTML curves, and orchestrator alerts, see [TRAINING_TRACKER.md](TRAINING_TRACKER.md).
 
 ---
 
