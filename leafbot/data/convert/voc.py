@@ -32,16 +32,39 @@ def _find_image_file(
     return None
 
 
+IMAGE_SUFFIXES: frozenset[str] = frozenset({".jpg", ".jpeg", ".png", ".bmp"})
+
+
+def _find_image_by_stem(images_dir: Path, stem: str, search_dir: Path) -> Path | None:
+    """The image whose file name (without extension) is `stem`: next to the XML, then anywhere."""
+    for folder in (search_dir, images_dir):
+        for suffix in sorted(IMAGE_SUFFIXES):
+            candidate = folder / f"{stem}{suffix}"
+            if candidate.is_file():
+                return candidate
+    matches = sorted(
+        p
+        for p in images_dir.rglob("*")
+        if p.is_file() and p.stem == stem and p.suffix.lower() in IMAGE_SUFFIXES
+    )
+    return matches[0] if matches else None
+
+
 def convert_voc_to_coco(
     annotations_dir: str | Path,
     images_dir: str | Path,
     *,
     output_path: str | Path | None = None,
     ignore_classes: set[str] | None = None,
+    bind_by_stem: bool = False,
 ) -> dict[str, Any]:
     """Convert a directory of Pascal VOC XML files to canonical single-class `leaf` COCO JSON.
 
     Preserves the original XML `<name>` in `annotation["attributes"]["original_class"]`.
+
+    By default the image is the one named by the XML `<filename>`. With `bind_by_stem=True`, an XML
+    whose `<filename>` names a different file is bound to the image that has the XML's own file
+    name; the stale `<filename>` is kept in the image attributes as `xml_filename`.
     """
     ann_root = Path(annotations_dir)
     img_root = Path(images_dir)
@@ -60,9 +83,14 @@ def convert_voc_to_coco(
         root = tree.getroot()
 
         raw_filename = (root.findtext("filename") or "").strip()
-        resolved_img = _find_image_file(
-            img_root, raw_filename or xml_path.stem, xml_path.stem, xml_path.parent
-        )
+        resolved_img: Path | None = None
+        if bind_by_stem and raw_filename and Path(raw_filename).stem != xml_path.stem:
+            resolved_img = _find_image_by_stem(img_root, xml_path.stem, xml_path.parent)
+        stale_filename = resolved_img is not None
+        if resolved_img is None:
+            resolved_img = _find_image_file(
+                img_root, raw_filename or xml_path.stem, xml_path.stem, xml_path.parent
+            )
 
         size_el = root.find("size")
         width = int(float(size_el.findtext("width") or 0)) if size_el is not None else 0
@@ -81,14 +109,19 @@ def convert_voc_to_coco(
         else:
             rel_name = Path(raw_filename).as_posix() if raw_filename else f"{xml_path.stem}.jpg"
 
+        image_attrs: dict[str, Any] = {
+            # "xml": the annotation declares this size (orientation check uses it).
+            "size_source": "xml" if size_from_xml else "image",
+        }
+        if stale_filename:
+            image_attrs["xml_filename"] = raw_filename
         coco["images"].append(
             {
                 "id": image_id,
                 "file_name": rel_name,
                 "width": width,
                 "height": height,
-                # "xml": the annotation declares this size (orientation check uses it).
-                "attributes": {"size_source": "xml" if size_from_xml else "image"},
+                "attributes": image_attrs,
             }
         )
 

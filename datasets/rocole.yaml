@@ -13,6 +13,7 @@ manual_instructions: >-
   downloaded archive under $ARTIFACT_ROOT/data/raw/rocole/.
 expected_images: 1560
 expected_annotations: 1560
+expected_zip_bytes: 2245588288
 count_status: verified
 notes: >-
   Robusta coffee leaves photographed in the field (phone camera). Real archive (Mendeley

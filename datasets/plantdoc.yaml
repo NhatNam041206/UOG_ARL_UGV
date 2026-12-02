@@ -15,6 +15,7 @@ manual_download: false
 manual_instructions: ""
 expected_images: 2593
 expected_annotations: 8921
+expected_zip_bytes: 994774747
 count_status: verified
 notes: >-
   13 species, 30 classes (field and web images), Pascal VOC XML, merged to single class
