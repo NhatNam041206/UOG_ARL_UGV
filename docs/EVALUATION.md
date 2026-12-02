@@ -92,6 +92,7 @@ runs/eval/<run_name>/
   run.json          # provenance: git_sha, config_hash, weights_hash, dataset_version, hardware, library_versions
   detections.json   # COCO-format raw detections
   metrics.json      # mAP, operating-point P/R, size recalls, slices, negatives
+  calibration.json  # (optional) val calibration ECE, AURC, and reject threshold summary
   bench.json        # (optional) laptop latency, FPS, per-stage p50/p95, CPU/GPU telemetry
   pr_curve.png      # IoU=0.50 precision-recall curve
   failures/         # top-N FP and FN overlay images + failures/index.json

@@ -49,7 +49,7 @@ Open `http://localhost:8000` in a browser (redirects to `/live`).
 | `GET` | `/api/models` | List eligible synced models (`status=done` with val metrics), default model ID, and training curves. |
 | `POST` | `/api/models/sync` | Sync `registry/models.yaml` and chosen weights from `source_root` into the app's `ARTIFACT_ROOT`. |
 | `POST` | `/api/models/{model_id}/default` | Set the default model preselected on the Live page. |
-| `GET` | `/api/configs` | List available pipeline YAML configs, registered plugins (`sources`, `preprocessors`, `rois`, `detectors`, `trackers`), and upload limits. |
+| `GET` | `/api/configs` | List available pipeline YAML configs, registered plugins (`sources`, `preprocessors`, `rois`, `detectors`, `trackers`), upload limits, `default_model_id`, `active_model_id`, `cpu_only`, and `ort_providers`. |
 | `POST` | `/api/infer/image` | Multipart (`file` / `files`, `model_id`, optional JSON `overrides`) → contract JSON + overlay PNG URL (limit: 20 MB/image; outputs saved under `runs/web/<date>/`). |
 | `POST` | `/api/compare` | Multipart (`file`, `model_a`, `model_b`, optional `overrides_a`, `overrides_b`) → side-by-side inference results. |
 | `POST` | `/api/jobs/video` | Multipart (`file`, `model_id`, optional `overrides`) → `{"job_id", "status"}` (limit: 500 MB). |
@@ -66,13 +66,15 @@ Open `http://localhost:8000` in a browser (redirects to `/live`).
 | `GET` | `/api/leaderboard` | Validated evaluation leaderboard rows (`?stage=S1` optional). |
 | `GET` | `/api/runs/{run_id}` | Run details (`metrics.json`, `run.json`, plots, failure gallery index, `results.csv` curves). |
 | `GET` | `/api/runs/{run_id}/asset/{path}` | Serve plot PNGs and failure gallery images safely from inside the run directory. |
+| `GET` | `/api/web-assets/{asset_path}` | Serve rendered image inference overlay PNGs safely from inside `runs/web/`. |
 
 ---
 
 ## 4. Runtime & Resource Rules
 
 - **Registry-only models:** Models without `status == "done"` and validation metrics are excluded from `/api/models` and rejected by inference endpoints.
-- **Weight resolution order:** Laptop-local TensorRT `.engine` (when TensorRT backend is installed in P7) → ONNX → `best.pt`, plus any registered calibrator.
+- **Weight resolution order:** Laptop-local TensorRT `.engine` (when TensorRT backend is installed and CPU-only mode is off) → ONNX (`export/model.onnx` via `onnx` detector plugin) → `best.pt`, plus any registered calibrator. Set `LEAFBOT_WEB_CPU_ONLY=1` and `LEAFBOT_WEB_PROVIDERS=CPUExecutionProvider` (with `CUDA_VISIBLE_DEVICES=""`) to run strictly on CPU while GPU training is active (see [DEMO.md](DEMO.md)).
+- **Camera hardware note:** `camera:0` has not yet been verified on physical camera hardware; `video:<path>` and `replay:<session>` are verified.
 - **Single resident model (4 GB VRAM):** Only one `Pipeline` model is resident in memory at a time. Switching models, running Compare, starting a Video job, or starting Live explicitly closes the previous `Pipeline`, runs `gc.collect()`, and calls `torch.cuda.empty_cache()` when CUDA is present.
 - **One model slot:** Image inference, a Video job, and a Live session each claim the single model slot. While one holds it, the other endpoints return HTTP `409` and name the holder (for example `live:1a2b3c4d`). Stop the Live session, or wait for the video job to finish, then retry.
 - **Worker threads:** Image inference executes in a dedicated single-worker `ThreadPoolExecutor`; video jobs execute sequentially on a background worker thread; live capture/inference runs in its own worker thread.

@@ -71,9 +71,9 @@ From Windows PowerShell against the WSL UNC path (read-only on `runs/train/*`):
 
 ```powershell
 python scripts/track_training.py `
-  --artifact-root "\\wsl$\Ubuntu-22.04\home\nhatnam\leafbot-run\artifacts" `
-  --sweep "\\wsl$\Ubuntu-22.04\home\nhatnam\leafbot-run\sweeps\s1_local_nano.yaml" `
-  --sweep "\\wsl$\Ubuntu-22.04\home\nhatnam\leafbot-run\sweeps\s2_local_small.yaml" `
+  --artifact-root "\\wsl$\Ubuntu-22.04\home\<user>\leafbot-run\artifacts" `
+  --sweep "\\wsl$\Ubuntu-22.04\home\<user>\leafbot-run\sweeps\s1_local_nano.yaml" `
+  --sweep "\\wsl$\Ubuntu-22.04\home\<user>\leafbot-run\sweeps\s2_local_small.yaml" `
   --once
 ```
 
@@ -81,13 +81,13 @@ python scripts/track_training.py `
 
 ```powershell
 $p = Start-Process -FilePath python -WindowStyle Hidden -PassThru -ArgumentList @(
-  "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-tracker\scripts\track_training.py",
-  "--artifact-root", "\\wsl$\Ubuntu-22.04\home\nhatnam\leafbot-run\artifacts",
-  "--sweep", "\\wsl$\Ubuntu-22.04\home\nhatnam\leafbot-run\sweeps\s1_local_nano.yaml",
-  "--sweep", "\\wsl$\Ubuntu-22.04\home\nhatnam\leafbot-run\sweeps\s2_local_small.yaml",
+  "<repo>\scripts\track_training.py",
+  "--artifact-root", "\\wsl$\Ubuntu-22.04\home\<user>\leafbot-run\artifacts",
+  "--sweep", "\\wsl$\Ubuntu-22.04\home\<user>\leafbot-run\sweeps\s1_local_nano.yaml",
+  "--sweep", "\\wsl$\Ubuntu-22.04\home\<user>\leafbot-run\sweeps\s2_local_small.yaml",
   "--interval-min", "15",
-  "--notify-herdr", "w3:p4",
-  "--log-file", "D:\GW_UNIVERSITY\ARL\UGV\tracker.log"
+  "--notify-herdr", "<pane-id>",
+  "--log-file", "<log-dir>\tracker.log"
 )
 Write-Host "Started tracker PID=$($p.Id)"
 ```
@@ -96,7 +96,7 @@ To inspect or stop the detached tracker later:
 
 ```powershell
 Get-Process -Id <PID>
-Get-Content D:\GW_UNIVERSITY\ARL\UGV\tracker.log -Tail 30
+Get-Content <log-dir>\tracker.log -Tail 30
 Stop-Process -Id <PID>
 ```
 

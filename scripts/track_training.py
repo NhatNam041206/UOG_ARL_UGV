@@ -8,17 +8,17 @@ sends deduplicated updates to an orchestrator pane via `herdr agent prompt`.
 Examples:
     # Single snapshot from Windows pointing to WSL ext4 artifact root (read-only on runs)
     python scripts/track_training.py \\
-      --artifact-root \\\\wsl$\\Ubuntu-22.04\\home\\nhatnam\\leafbot-run\\artifacts \\
-      --sweep \\\\wsl$\\Ubuntu-22.04\\home\\nhatnam\\leafbot-run\\sweeps\\s1_local_nano.yaml \\
-      --sweep \\\\wsl$\\Ubuntu-22.04\\home\\nhatnam\\leafbot-run\\sweeps\\s2_local_small.yaml \\
+      --artifact-root \\\\wsl$\\Ubuntu-22.04\\home\\<user>\\leafbot-run\\artifacts \\
+      --sweep \\\\wsl$\\Ubuntu-22.04\\home\\<user>\\leafbot-run\\sweeps\\s1_local_nano.yaml \\
+      --sweep \\\\wsl$\\Ubuntu-22.04\\home\\<user>\\leafbot-run\\sweeps\\s2_local_small.yaml \\
       --once
 
     # Continuous 15-minute loop with orchestrator notifications and log file
     python scripts/track_training.py \\
-      --artifact-root \\\\wsl$\\Ubuntu-22.04\\home\\nhatnam\\leafbot-run\\artifacts \\
-      --sweep \\\\wsl$\\Ubuntu-22.04\\home\\nhatnam\\leafbot-run\\sweeps\\s1_local_nano.yaml \\
-      --sweep \\\\wsl$\\Ubuntu-22.04\\home\\nhatnam\\leafbot-run\\sweeps\\s2_local_small.yaml \\
-      --interval-min 15 --notify-herdr w3:p4 --log-file D:\\GW_UNIVERSITY\\ARL\\UGV\\tracker.log
+      --artifact-root \\\\wsl$\\Ubuntu-22.04\\home\\<user>\\leafbot-run\\artifacts \\
+      --sweep \\\\wsl$\\Ubuntu-22.04\\home\\<user>\\leafbot-run\\sweeps\\s1_local_nano.yaml \\
+      --sweep \\\\wsl$\\Ubuntu-22.04\\home\\<user>\\leafbot-run\\sweeps\\s2_local_small.yaml \\
+      --interval-min 15 --notify-herdr <pane-id> --log-file <log-dir>\\tracker.log
 """
 
 from __future__ import annotations

@@ -119,7 +119,7 @@ and `source_annotation` in its COCO attributes, so the dataset's own folders are
 | Dataset | Images (converted) | Boxes (converted) | Raw objects in source | Published (card or plan) | Difference and reason |
 |---|---|---|---|---|---|
 | `bracot` | 300 | 1,662 | 1,662 | 300 images, 1,662 instances | none; matches |
-| `rocole` | 1,560 | 1,560 | 1,560 | 1,560 images, 2,329 objects (card) | 2,329 is not reproduced by any file in the archive (VOC tar, CSV and COCO hold the same 1,560). Reported, not forced |
+| `rocole` | 1,560 | 1,560 | 1,560 | 1,560 images, 2,329 objects (original card note; card now pins 1,560) | 2,329 is not reproduced by any file in the archive (VOC tar, CSV and COCO hold the same 1,560). Reported, not forced |
 | `plantdoc` | 2,593 (one per XML) | 8,921 | 8,921 | 2,569 images, 8,851 boxes (plan) | 24 more images than the plan, 70 more boxes. The archive has 2,593 XML files; 2 XML reference JPGs that are not in the archive (their 5 boxes are excluded from training data). Reported, not forced |
 | `blackgram` | 587 | 4,770 | 4,771 | 587 images, 4,771 boxes (card) | One object is a zero-height box (BG0559, `ymin == ymax`) and the zero-area rule drops it (`dropped_objects` = 1). Otherwise identical: every converted box equals its XML box, pixel for pixel |
 
@@ -163,7 +163,7 @@ PlantDoc contains names Windows cannot store: 183 names with `?` (for example `1
 and 10 pairs that differ only by case (`Blueberry-Leaf.jpg` and `blueberry-leaf.jpg`). On Windows the extraction
 writes `%3F` for `?` and a `~2` suffix for the second name of a case pair, and writes `_name_map.json` (archive
 path to disk path). `resolve_reference` reads that map first, so the XML references still reach the right file.
-On Linux and macOS nothing changes. The Windows behaviour is tested with `windows=True` on every platform; the
+On Linux and macOS nothing changes (verified natively on WSL2 Ubuntu 22.04 ext4: all 2,593 PlantDoc images and 8,921 boxes convert with original `?` and case-differing filenames and no `_name_map.json`). The Windows behaviour is tested with `windows=True` on every platform; the
 POSIX `?` test is marked to run only on POSIX.
 
 ### Black gram (blackgram): measured 2026-12-02

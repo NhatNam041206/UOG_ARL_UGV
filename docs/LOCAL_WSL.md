@@ -30,7 +30,7 @@ Checked on Ubuntu 22.04.5 LTS (WSL2 kernel `6.18.58.1-microsoft-standard-WSL2`):
 Run from WSL (or from Windows PowerShell via `wsl -d Ubuntu-22.04 -- bash -lc '...'`):
 
 ```bash
-bash /mnt/d/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/scripts/wsl_setup.sh
+bash <repo>/scripts/wsl_setup.sh
 ```
 
 What the script does (idempotent and re-runnable, zero `sudo`):
@@ -90,7 +90,7 @@ leafbot train local \
   --sweep configs/sweeps/s0_first_run.yaml \
   --artifact-root ~/leafbot-run/artifacts \
   --local-data-root ~/leafbot-run/data_local \
-  --zips-dir /mnt/d/GW_UNIVERSITY/ARL/UGV/colab_datasets \
+  --zips-dir <datasets-dir> \
   --dataset-version wsl_v1 \
   --batch 16 \
   --workers 2 \

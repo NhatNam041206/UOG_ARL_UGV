@@ -68,8 +68,8 @@ These steps are for the boss, after P9.1 is approved. They are not run by this g
 
 ## Known differences
 
-- **Platform:** `constraints.txt` was generated on Windows 11 with Python 3.11. Packages that are needed only on other platforms (for example Linux-only CUDA wheels) are not in it. Their versions are not pinned there.
-- **Not yet verified:** a clone on Linux or macOS. Only the Windows clean-clone run is recorded.
+- **Platform:** `constraints.txt` was generated on Windows 11 with Python 3.11; Linux/WSL2 GPU installs use `scripts/constraints_linux.txt` (see [LOCAL_WSL.md](LOCAL_WSL.md)).
+- **Not yet verified:** a fresh clean-clone reproduction on Linux or macOS. Only the Windows clean-clone reproduction and a WSL2 Ubuntu 22.04 in-place pytest run are recorded.
 - **Real-data steps:** section 5 cannot be run from a clone without the artifact root and the approved freeze.
 
 ## What to record when you re-run
