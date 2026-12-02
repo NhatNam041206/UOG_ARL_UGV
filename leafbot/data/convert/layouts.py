@@ -111,17 +111,6 @@ LAYOUTS: dict[str, Layout] = {
             "Single CSV file/labels.csv (same boxes, 4,771 rows, 1 px rounding)",
         ),
     ),
-    # SoyCotton figshare zip (published layout, not yet checked against the archive; the zip was
-    # not on disk when this was written): annotations/coco.json with RLE masks, 640 PNG 1600x1200,
-    # classes soybean and cotton leaves. The COCO converter turns each mask into a polygon.
-    "soycotton": Layout(
-        fmt="coco",
-        file_names=("coco.json",),
-        evidence=(
-            "published layout (figshare 28466636 v3): annotations/coco.json with RLE masks, "
-            "7,221 soybean and 5,190 cotton leaf masks; not verified against the archive"
-        ),
-    ),
     # Local captures: no real leaf_local archive has been inspected yet, so no layout details are
     # claimed here. Discovery uses coco.json anywhere under the extraction folder; images are
     # resolved from the extraction root (see docs/DATA.md).

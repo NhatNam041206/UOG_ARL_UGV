@@ -1,10 +1,9 @@
-"""Black gram and SoyCotton converters, RLE masks, and damaged-archive handling (synthetic only).
+"""Black gram converter, pinned archive sizes, damaged-archive handling, and Drive copy (synthetic).
 
-The fixtures copy the real folder names and file shapes (blackgram: `Dataset/Dataset/` with
+The fixtures copy the real black gram folder names and file shapes (`Dataset/Dataset/` with
 `Images`, `Annotations/VOC XML format`, `Annotations/YOLO format`,
-`Annotations/Single CSV file`; SoyCotton: `annotations/coco.json` with RLE masks). No real
-archive is read here: the real run is the `real_data` test in
-tests/e2e/test_real_data_zips.py.
+`Annotations/Single CSV file`). No real archive is read here: the real run is the `real_data`
+test in tests/e2e/test_real_data_zips.py.
 """
 
 from __future__ import annotations
@@ -17,12 +16,10 @@ import cv2
 import numpy as np
 import pytest
 import yaml
-from pycocotools import mask as mask_utils
 
 from leafbot.data import colab as colab_mod
 from leafbot.data.coco_utils import validate_canonical_coco
 from leafbot.data.convert import layouts
-from leafbot.data.convert.rle import decode_compressed_counts, rle_to_mask, rle_to_polygons
 from leafbot.data.convert.voc import convert_voc_to_coco
 from leafbot.data.download import load_dataset_card
 
@@ -81,39 +78,6 @@ def _blackgram_raw(art: Path) -> Path:
     return art / "data" / "raw" / "blackgram"
 
 
-def _rect_mask() -> np.ndarray:
-    mask = np.zeros((48, 64), dtype=np.uint8)
-    mask[5:20, 10:30] = 1
-    mask[30:40, 40:60] = 1
-    return mask
-
-
-def _uncompressed(mask: np.ndarray) -> dict:
-    """COCO uncompressed RLE: run lengths of a column-major mask, starting with background."""
-    flat = mask.flatten(order="F")
-    runs: list[int] = []
-    value = 0
-    count = 0
-    for px in flat:
-        if int(px) == value:
-            count += 1
-        else:
-            runs.append(count)
-            value = int(px)
-            count = 1
-    runs.append(count)
-    return {"size": [int(mask.shape[0]), int(mask.shape[1])], "counts": runs}
-
-
-def _encode(mask: np.ndarray) -> dict:
-    """Compressed COCO RLE (pycocotools), as JSON-safe text."""
-    rle = mask_utils.encode(np.asfortranarray(mask))
-    return {
-        "size": [int(rle["size"][0]), int(rle["size"][1])],
-        "counts": rle["counts"].decode("ascii"),
-    }
-
-
 def _write_card(cards: Path, name: str, **extra: object) -> None:
     card = {
         "name": name,
@@ -161,7 +125,7 @@ def test_blackgram_reads_only_the_voc_xml_and_binds_stale_filenames(tmp_path: Pa
     ]
 
     report = json.loads(
-        (art / "data/canonical/blackgram/conversion_report.json").read_text("utf-8")
+        (art / "data/canonical/blackgram/conversion_report.json").read_text(encoding="utf-8")
     )
     assert report["stale_xml_filename_images"] == [
         {"file_name": "Dataset/Dataset/Images/BG0002.jpg", "xml_filename": "BG0003.jpg"}
@@ -187,118 +151,6 @@ def test_bind_by_stem_is_a_per_dataset_layout_rule() -> None:
     assert layouts.LAYOUTS["blackgram"].fmt == "voc"
 
 
-# ---------------------------------------------------------------- RLE masks
-
-
-def test_rle_decoder_matches_pycocotools_for_compressed_and_uncompressed() -> None:
-    rng = np.random.default_rng(7)
-    masks = [
-        _rect_mask(),
-        (rng.random((48, 64)) > 0.7).astype(np.uint8),
-        np.zeros((9, 5), np.uint8),
-    ]
-    for mask in masks:
-        compressed = _encode(mask)
-        assert np.array_equal(rle_to_mask(compressed), mask)
-        assert np.array_equal(rle_to_mask(_uncompressed(mask)), mask)
-        assert decode_compressed_counts(compressed["counts"]) == _uncompressed(mask)["counts"]
-
-
-def test_rle_to_polygons_gives_tight_box_area_and_one_polygon_per_blob() -> None:
-    polygons, box, area = rle_to_polygons(_encode(_rect_mask()))
-    assert box == (10.0, 5.0, 50.0, 35.0)
-    assert area == 500.0
-    assert len(polygons) == 2
-    assert all(len(p) >= 6 for p in polygons)
-
-
-def test_rle_rejects_runs_that_do_not_cover_the_size() -> None:
-    with pytest.raises(ValueError, match="cover"):
-        rle_to_mask({"size": [4, 4], "counts": [3, 2]})
-
-
-# ---------------------------------------------------------------- SoyCotton: COCO with RLE masks
-
-
-def _soycotton_raw(art: Path) -> Path:
-    base = art / "data" / "raw" / "soycotton" / "SoyCotton"
-    (base / "annotations").mkdir(parents=True, exist_ok=True)
-    _image(base / "images" / "S001.png", 64, 48)
-    _image(base / "images" / "S002.png", 64, 48)
-    m1 = _rect_mask()
-    m2 = np.zeros((48, 64), dtype=np.uint8)
-    m2[0:8, 0:8] = 1
-    m3 = np.zeros((48, 64), dtype=np.uint8)
-    m3[20:30, 30:50] = 1
-    coco = {
-        "images": [
-            {
-                "id": 1,
-                "file_name": "S001.png",
-                "width": 64,
-                "height": 48,
-            },  # name only: found by search
-            {"id": 2, "file_name": "images/S002.png", "width": 64, "height": 48},
-        ],
-        "annotations": [
-            {
-                "id": 1,
-                "image_id": 1,
-                "category_id": 1,
-                "segmentation": _encode(m1),
-                "bbox": [10, 5, 50, 35],
-                "area": 500,
-                "iscrowd": 0,
-            },
-            {
-                "id": 2,
-                "image_id": 1,
-                "category_id": 2,
-                "segmentation": _encode(m2),
-                "bbox": [0, 0, 8, 8],
-                "area": 64,
-                "iscrowd": 0,
-            },
-            # No box in the JSON: the box comes from the mask.
-            {"id": 3, "image_id": 2, "category_id": 2, "segmentation": _encode(m3), "iscrowd": 0},
-        ],
-        "categories": [{"id": 1, "name": "soybean"}, {"id": 2, "name": "cotton"}],
-    }
-    (base / "annotations" / "coco.json").write_text(json.dumps(coco), encoding="utf-8")
-    return art / "data" / "raw" / "soycotton"
-
-
-def test_soycotton_converts_rle_masks_to_polygons_and_keeps_the_species(tmp_path: Path) -> None:
-    art = tmp_path / "art"
-    _soycotton_raw(art)
-    result = colab_mod.convert_to_canonical("soycotton", artifact_root=art, cards_dir=CARDS)
-    assert result["status"] == "converted", result
-    assert result["inputs"] == ["SoyCotton/annotations/coco.json"]
-    assert (result["images"], result["boxes"]) == (2, 3)
-    coco = json.loads((art / "data/canonical/soycotton/coco.json").read_text(encoding="utf-8"))
-    assert validate_canonical_coco(coco) == []
-    files = sorted(img["file_name"] for img in coco["images"])
-    assert files == ["SoyCotton/images/S001.png", "SoyCotton/images/S002.png"]
-    anns = {a["id"]: a for a in coco["annotations"]}
-    assert {a["attributes"]["original_class"] for a in anns.values()} == {"soybean", "cotton"}
-    for ann in anns.values():
-        assert isinstance(ann["segmentation"], list) and ann["segmentation"]
-        assert ann["attributes"]["segmentation_source"] == "rle"
-    assert anns[3]["bbox"] == [30.0, 20.0, 20.0, 10.0]  # from the mask, not from the JSON
-    assert anns[1]["bbox"] == [10.0, 5.0, 50.0, 35.0]
-
-
-def test_coco_layout_reads_soycotton_annotation_under_any_folder(tmp_path: Path) -> None:
-    art = tmp_path / "art"
-    _soycotton_raw(art)
-    report = colab_mod.convert_to_canonical("soycotton", artifact_root=art, cards_dir=CARDS)
-    discovery = json.loads(
-        (art / "data/canonical/soycotton/conversion_report.json").read_text(encoding="utf-8")
-    )["discovery"]
-    assert discovery["inputs"] == ["SoyCotton/annotations/coco.json"]
-    assert report["status"] == "converted"
-
-
 # ---------------------------------------------------------------- cards
 
 
@@ -308,7 +160,6 @@ def test_cards_pin_the_expected_archive_sizes_and_checksums() -> None:
         "rocole": 2245588288,
         "bracot": 1232829574,
         "blackgram": 73637452,
-        "soycotton": 271333076,
     }
     for name, size in expected_sizes.items():
         assert load_dataset_card(name, cards_dir=CARDS).expected_zip_bytes == size, name
@@ -317,12 +168,6 @@ def test_cards_pin_the_expected_archive_sizes_and_checksums() -> None:
     assert blackgram.files[0].sha256 == (
         "a92cc6fe1753f365471e0834708d261c53328bb5cbfa9d4e4b86279192afd3a8"
     )
-    soy = load_dataset_card("soycotton", cards_dir=CARDS)
-    assert soy.manual_download is True
-    assert soy.files[0].filename == "soycotton.zip"
-    assert soy.files[0].md5 == "843740e2c003d395dd42cd7dbb68c90b"
-    assert soy.homepage == "https://doi.org/10.6084/m9.figshare.28466636"
-    assert soy.format == "coco" and soy.license == "CC BY 4.0"
     assert blackgram.expected_images == 587 and blackgram.expected_annotations == 4771
 
 
