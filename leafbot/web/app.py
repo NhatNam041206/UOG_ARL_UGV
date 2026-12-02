@@ -35,10 +35,17 @@ def create_app(
     artifact_root: str | Path | None = None,
     *,
     configs_root: Path | None = None,
+    providers: list[str] | None = None,
+    cpu_only: bool | None = None,
 ) -> FastAPI:
     """Create and configure the Leafbot Vision FastAPI application."""
     store = ArtifactStore(artifact_root)
-    pipeline_service = PipelineService(store, configs_root=configs_root)
+    pipeline_service = PipelineService(
+        store,
+        configs_root=configs_root,
+        providers=providers,
+        cpu_only=cpu_only,
+    )
     job_queue = VideoJobQueue(pipeline_service)
     live_manager = LiveSessionManager(pipeline_service)
     runs_service = RunsService(store)
