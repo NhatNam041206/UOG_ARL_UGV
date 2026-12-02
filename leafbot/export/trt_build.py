@@ -15,10 +15,16 @@ import json
 import platform
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from leafbot.runtime.backends import BackendUnavailable, ort_available_providers, ort_version
+from leafbot.runtime.backends import (
+    BackendUnavailable,
+    ort_available_providers,
+    ort_version,
+    tensorrt_status,
+)
 from leafbot.storage import atomic_write_json, sha256_file
 
 
@@ -65,11 +71,22 @@ def engine_version_info() -> dict[str, Any]:
         "python": platform.python_version(),
         "onnxruntime": ort_version(),
         "onnxruntime_providers": ort_available_providers(),
-        "tensorrt": _package_version("tensorrt"),
+        "tensorrt": tensorrt_status()[1],
         "cuda_runtime": cuda_version,
         "nvidia_driver": _nvidia_driver_version(),
         "gpu_name": gpu_name,
     }
+
+
+def _convert_onnx_to_fp16(src: Path, dst: Path) -> Path:
+    """Convert an FP32 ONNX graph to strongly-typed FP16 (keeping FP32 I/O) for TensorRT 11+."""
+    import onnx
+    from onnxruntime.transformers.float16 import convert_float_to_float16
+
+    model = onnx.load(str(src))
+    model_fp16 = convert_float_to_float16(model, keep_io_types=True)
+    onnx.save(model_fp16, str(dst))
+    return dst
 
 
 def build_fp16_engine(
@@ -81,8 +98,9 @@ def build_fp16_engine(
 ) -> dict[str, Any]:
     """Build a serialized TensorRT engine from `onnx_path` and write it to `engine_path`.
 
-    Returns a dict with the engine path, its sha256 and the version info. Raises
-    `BackendUnavailable` when TensorRT is not importable (the BLOCKED state on this machine).
+    Supports both TensorRT 10 (`BuilderFlag.FP16`) and TensorRT 11+ (strongly-typed FP16 ONNX,
+    where weak-typing `BuilderFlag.FP16` and `Builder.platform_has_fast_fp16` were removed).
+    Raises `BackendUnavailable` when TensorRT is not importable.
     """
     src = Path(onnx_path)
     if not src.is_file():
@@ -97,21 +115,40 @@ def build_fp16_engine(
 
     logger = trt.Logger(trt.Logger.WARNING)
     builder = trt.Builder(logger)
-    network = builder.create_network(0)
-    parser = trt.OnnxParser(network, logger)
-    if not parser.parse_from_file(str(src)):
-        errors = [str(parser.get_error(i)) for i in range(parser.num_errors)]
-        raise RuntimeError(f"TensorRT ONNX parse failed: {errors}")
+    has_fp16_flag = hasattr(trt.BuilderFlag, "FP16")
 
-    config = builder.create_builder_config()
-    config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, int(workspace_gb * (1 << 30)))
-    if fp16:
-        if not builder.platform_has_fast_fp16:
-            raise BackendUnavailable("This GPU has no fast FP16 support; build with fp16=False.")
-        config.set_flag(trt.BuilderFlag.FP16)
-    serialized = builder.build_serialized_network(network, config)
-    if serialized is None:
-        raise RuntimeError("TensorRT returned no engine (build failed; see the log above).")
+    fp16_mode = "disabled"
+    with tempfile.TemporaryDirectory(prefix="leafbot_trt_") as tmp_dir:
+        parse_src = src
+        network_flags = 0
+        if fp16:
+            if not getattr(builder, "platform_has_fast_fp16", True):
+                raise BackendUnavailable(
+                    "This GPU has no fast FP16 support; build with fp16=False."
+                )
+            if has_fp16_flag:
+                fp16_mode = "builder_flag_fp16"
+            else:
+                parse_src = _convert_onnx_to_fp16(src, Path(tmp_dir) / f"{src.stem}_fp16.onnx")
+                strong_flag = getattr(
+                    getattr(trt, "NetworkDefinitionCreationFlag", None), "STRONGLY_TYPED", 0
+                )
+                network_flags = int(strong_flag)
+                fp16_mode = "strongly_typed_fp16_onnx"
+
+        network = builder.create_network(network_flags)
+        parser = trt.OnnxParser(network, logger)
+        if not parser.parse_from_file(str(parse_src)):
+            errors = [str(parser.get_error(i)) for i in range(parser.num_errors)]
+            raise RuntimeError(f"TensorRT ONNX parse failed: {errors}")
+
+        config = builder.create_builder_config()
+        config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, int(workspace_gb * (1 << 30)))
+        if fp16 and has_fp16_flag:
+            config.set_flag(trt.BuilderFlag.FP16)
+        serialized = builder.build_serialized_network(network, config)
+        if serialized is None:
+            raise RuntimeError("TensorRT returned no engine (build failed; see the log above).")
 
     dest = Path(engine_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -123,6 +160,7 @@ def build_fp16_engine(
         "engine_sha256": sha256_file(dest),
         "onnx_sha256": sha256_file(src),
         "fp16": bool(fp16),
+        "fp16_mode": fp16_mode,
         "workspace_gb": float(workspace_gb),
         "versions": engine_version_info(),
     }

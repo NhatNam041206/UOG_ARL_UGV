@@ -47,6 +47,8 @@ def test_paced_source_rejects_bad_fps_and_missing_clip(tmp_path: Path) -> None:
 
 
 def test_realtime_benchmark_paced_reports_consistent_numbers(clip_40: Path, tmp_path: Path) -> None:
+    import importlib.util
+
     cfg = PipelineConfig.model_validate(
         {
             "detector": {
@@ -54,6 +56,7 @@ def test_realtime_benchmark_paced_reports_consistent_numbers(clip_40: Path, tmp_
                 "weights": _onnx_path(tmp_path),
                 "imgsz": 160,
                 "conf": 0.05,
+                "providers": ["CPUExecutionProvider"],
             },
             "tracker": {"type": "iou"},
             "sinks": [],
@@ -78,7 +81,8 @@ def test_realtime_benchmark_paced_reports_consistent_numbers(clip_40: Path, tmp_
     assert run_json["run_kind"] == "runtime_realtime_bench"
     assert run_json["realtime_bench"]["backend"] == "onnxruntime-cpu"
     assert run_json["engine"]["onnxruntime"] is not None  # engine versions recorded in run.json
-    assert run_json["engine"]["tensorrt"] is None  # not installed here
+    has_trt = importlib.util.find_spec("tensorrt") is not None
+    assert (run_json["engine"]["tensorrt"] is not None) == has_trt
     assert (out / "runtime_bench.json").is_file()
 
 

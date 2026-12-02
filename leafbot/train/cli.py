@@ -10,9 +10,10 @@ import typer
 import yaml
 
 from leafbot.storage import ArtifactStore
+from leafbot.train.local_driver import LocalTrainConfig, run_local_pipeline
 from leafbot.train.queue import get_queue_status, run_queue
 from leafbot.train.registry import ModelRegistry, sync_models
-from leafbot.train.run_state import TrainRunConfig
+from leafbot.train.run_state import DEFAULT_HEARTBEAT_INTERVAL_SECONDS, TrainRunConfig
 from leafbot.train.train import train
 
 train_app = typer.Typer(
@@ -182,6 +183,141 @@ def train_status_cmd(
         bm = f"{row['best_val_map50']:.4f}" if row["best_val_map50"] is not None else "-"
         eta = f"{row['est_hours_left']:.2f}" if row["est_hours_left"] is not None else "-"
         typer.echo(f"{row['run_id']:<28} {row['status']:<12} {ep:<10} {bm:<12} {eta:<8}")
+
+
+@train_app.command(name="local")
+def train_local_cmd(
+    sweep: Annotated[
+        Path,
+        typer.Option("--sweep", "-s", help="Path to a sweep YAML file under configs/sweeps/."),
+    ],
+    artifact_root: Annotated[
+        Path,
+        typer.Option(
+            "--artifact-root",
+            help="Local ARTIFACT_ROOT on fast storage (e.g. ~/leafbot-run/artifacts on WSL ext4).",
+        ),
+    ],
+    dataset_version: Annotated[
+        str,
+        typer.Option("--dataset-version", help="Prepared training dataset version name."),
+    ] = "wsl_v1",
+    local_data_root: Annotated[
+        Path | None,
+        typer.Option("--local-data-root", help="Optional local staging directory for dataset."),
+    ] = None,
+    zips_dir: Annotated[
+        Path | None,
+        typer.Option("--zips-dir", help="Read-only folder of <dataset>.zip archives."),
+    ] = None,
+    cards_dir: Annotated[
+        Path | None,
+        typer.Option("--cards-dir", help="Dataset cards directory (default: repo datasets/)."),
+    ] = None,
+    batch: Annotated[
+        str | None,
+        typer.Option("--batch", help="Override batch size (integer or 'auto')."),
+    ] = None,
+    workers: Annotated[
+        int | None,
+        typer.Option("--workers", help="Override dataloader workers (<=4 recommended on WSL)."),
+    ] = None,
+    device: Annotated[
+        str | None,
+        typer.Option("--device", help="Override training device (e.g. '0', 'cpu', 'auto')."),
+    ] = None,
+    max_hours: Annotated[
+        float | None,
+        typer.Option("--max-hours", help="Stop starting new runs after this wall-clock budget."),
+    ] = None,
+    seed: Annotated[
+        int,
+        typer.Option("--seed", help="Random seed for splits and EDA sampling."),
+    ] = 42,
+    heartbeat_seconds: Annotated[
+        float,
+        typer.Option("--heartbeat-seconds", help="Heartbeat interval in seconds."),
+    ] = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
+    run_eda: Annotated[
+        bool,
+        typer.Option("--eda/--no-eda", help="Run EDA and EDA_SUMMARY when extracting zips."),
+    ] = True,
+    export_onnx: Annotated[
+        bool,
+        typer.Option("--export-onnx/--no-export-onnx", help="Export ONNX after training."),
+    ] = True,
+    register_model: Annotated[
+        bool,
+        typer.Option("--register/--no-register", help="Register finished models in registry."),
+    ] = True,
+    retry_failed: Annotated[
+        bool,
+        typer.Option("--retry-failed", help="Retry runs previously marked failed."),
+    ] = False,
+    skip_data_prep: Annotated[
+        bool,
+        typer.Option("--skip-data-prep", help="Reuse existing prepared dataset if present."),
+    ] = False,
+    checkpoint_sync_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--checkpoint-sync-dir",
+            help="Optional second local folder for atomic checkpoint mirror.",
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Print the full summary as JSON."),
+    ] = False,
+) -> None:
+    """Run the Drive-free local training pipeline (data prep, resumable queue, val eval, export)."""
+    parsed_batch: int | Literal["auto"] | None = None
+    if batch is not None:
+        if batch == "auto":
+            parsed_batch = "auto"
+        else:
+            try:
+                parsed_batch = int(batch)
+            except ValueError as exc:
+                typer.echo(f"Invalid --batch value {batch!r}: expected int or 'auto'.", err=True)
+                raise typer.Exit(code=2) from exc
+
+    try:
+        cfg = LocalTrainConfig(
+            sweep_path=sweep,
+            artifact_root=artifact_root,
+            dataset_version=dataset_version,
+            local_data_root=local_data_root,
+            zips_dir=zips_dir,
+            cards_dir=cards_dir,
+            seed=seed,
+            max_hours=max_hours,
+            batch=parsed_batch,
+            workers=workers,
+            device=device,
+            heartbeat_interval_s=heartbeat_seconds,
+            run_eda=run_eda,
+            export_onnx=export_onnx,
+            register_model=register_model,
+            retry_failed=retry_failed,
+            skip_data_prep=skip_data_prep,
+            checkpoint_sync_dir=checkpoint_sync_dir,
+        )
+        summary = run_local_pipeline(cfg)
+    except Exception as exc:
+        typer.echo(f"Local train error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        typer.echo(json.dumps(summary, indent=2, default=str))
+        return
+
+    q = summary["queue"]
+    typer.echo(
+        f"Local train '{q['sweep_name']}' done: total={q['total_runs']}, "
+        f"executed={len(q['executed_ids'])}, skipped={len(q['skipped_ids'])}, "
+        f"evaluated={len(summary['evaluated'])}, leaderboard={summary['leaderboard_md']}"
+    )
 
 
 @models_app.command(name="list")

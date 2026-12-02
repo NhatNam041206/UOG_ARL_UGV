@@ -1,6 +1,10 @@
-# Training Guide (Colab, Checkpoints, Queue, and Registry)
+# Training Guide (Colab, Local WSL2 GPU, Checkpoints, Queue, and Registry)
 
-All model training runs on **Google Colab** (never on the 4 GB edge laptop). Every artifact produced by training lives under `ARTIFACT_ROOT` (`/content/drive/MyDrive/leafbot` on Colab, or a local synced folder on the laptop). The Git repository never stores datasets, checkpoints, ONNX files, or run folders.
+Model training runs either on **Google Colab** or locally on a **WSL2 Linux GPU** (see
+[LOCAL_WSL.md](LOCAL_WSL.md) for WSL2 setup, `scripts/wsl_setup.sh`, and `leafbot train local`).
+Every artifact produced by training lives under `ARTIFACT_ROOT` (`/content/drive/MyDrive/leafbot` on
+Colab, `~/leafbot-run/artifacts` on WSL2 ext4, or a local synced folder on the laptop). The Git
+repository never stores datasets, checkpoints, ONNX files, or run folders.
 
 ---
 

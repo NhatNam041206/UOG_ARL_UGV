@@ -16,7 +16,12 @@ from leafbot.eval.coco_eval import evaluate_detector_on_coco
 from leafbot.export.onnx_export import export_ultralytics_to_onnx
 from leafbot.storage import ArtifactStore, atomic_write_json, sha256_file
 from leafbot.train.registry import ModelEntry, ModelRegistry
-from leafbot.train.run_state import RunStateStore, TrainRunConfig, compute_run_id
+from leafbot.train.run_state import (
+    DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
+    RunStateStore,
+    TrainRunConfig,
+    compute_run_id,
+)
 from leafbot.train.train import train
 
 FAMILY_DEFAULT_LICENSE: dict[str, str] = {
@@ -49,6 +54,9 @@ def expand_sweep(
     *,
     dataset_version: str | None = None,
     data_yaml: str | None = None,
+    batch: int | str | None = None,
+    workers: int | None = None,
+    device: str | None = None,
 ) -> tuple[str, list[TrainRunConfig]]:
     """Expand a sweep YAML into an ordered list of validated `TrainRunConfig` items.
 
@@ -101,6 +109,12 @@ def expand_sweep(
                 merged["dataset_version"] = dataset_version
             if data_yaml is not None:
                 merged["data_yaml"] = data_yaml
+            if batch is not None:
+                merged["batch"] = batch
+            if workers is not None:
+                merged["workers"] = workers
+            if device is not None:
+                merged["device"] = device
             cfg = TrainRunConfig.model_validate(merged)
             rid = compute_run_id(cfg)
             if rid not in seen_ids:
@@ -284,6 +298,9 @@ def run_queue(
     store: ArtifactStore | None = None,
     dataset_version: str | None = None,
     data_yaml: str | None = None,
+    batch: int | str | None = None,
+    workers: int | None = None,
+    device: str | None = None,
     retry_failed: bool = False,
     max_hours: float | None = None,
     coco_val_json: Path | None = None,
@@ -292,6 +309,7 @@ def run_queue(
     export_onnx: bool = True,
     register_model: bool = True,
     stop_after_epoch: int | None = None,
+    heartbeat_interval_s: float = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
 ) -> dict[str, Any]:
     """Expand `sweep_path`, persist `queue/<name>.json`, and process runs resumable in order.
 
@@ -304,7 +322,12 @@ def run_queue(
     artifact_store = store if store is not None else ArtifactStore()
     sweep_file = Path(sweep_path)
     sweep_name, configs = expand_sweep(
-        sweep_file, dataset_version=dataset_version, data_yaml=data_yaml
+        sweep_file,
+        dataset_version=dataset_version,
+        data_yaml=data_yaml,
+        batch=batch,
+        workers=workers,
+        device=device,
     )
 
     queue_entries: list[dict[str, Any]] = []
@@ -357,6 +380,7 @@ def run_queue(
             cfg,
             store=artifact_store,
             resume="auto",
+            heartbeat_interval_s=heartbeat_interval_s,
             stop_after_epoch=stop_after_epoch,
         )
         executed_ids.append(run_id)

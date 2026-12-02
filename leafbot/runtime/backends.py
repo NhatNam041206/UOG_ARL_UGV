@@ -68,22 +68,48 @@ def ort_available_providers() -> list[str]:
     return list(ort.get_available_providers())
 
 
+def _first_dist_version(names: Sequence[str]) -> str | None:
+    """Return the first installed distribution version among `names`, or `None`."""
+    for dist_name in names:
+        try:
+            return importlib.metadata.version(dist_name)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return None
+
+
 def ort_version() -> str | None:
-    """Installed onnxruntime version, or `None` when it is not installed."""
-    try:
-        return importlib.metadata.version("onnxruntime")
-    except importlib.metadata.PackageNotFoundError:
+    """Installed onnxruntime / onnxruntime-gpu version, or `None` when absent."""
+    ver = _first_dist_version(("onnxruntime", "onnxruntime-gpu"))
+    if ver is not None:
+        return ver
+    if importlib.util.find_spec("onnxruntime") is None:
         return None
+    import onnxruntime as ort
+
+    return getattr(ort, "__version__", None)
 
 
 def tensorrt_status() -> tuple[bool, str | None, str]:
     """Return `(available, version, reason)` for the `tensorrt` Python package."""
     if importlib.util.find_spec("tensorrt") is None:
         return False, None, "tensorrt Python package is not installed"
-    try:
-        version = importlib.metadata.version("tensorrt")
-    except importlib.metadata.PackageNotFoundError:
-        version = None
+    version = _first_dist_version(
+        (
+            "tensorrt",
+            "tensorrt-cu12",
+            "tensorrt-cu13",
+            "tensorrt-cu12-bindings",
+            "tensorrt-cu13-bindings",
+        )
+    )
+    if version is None:
+        try:
+            import tensorrt as trt
+
+            version = getattr(trt, "__version__", None)
+        except Exception:
+            version = None
     return True, version, "tensorrt importable"
 
 

@@ -97,7 +97,12 @@ def collect_library_versions() -> dict[str, str | None]:
         try:
             versions[pkg] = importlib.metadata.version(pkg)
         except importlib.metadata.PackageNotFoundError:
-            versions[pkg] = None
+            if pkg == "onnxruntime":
+                from leafbot.runtime.backends import ort_version
+
+                versions[pkg] = ort_version()
+            else:
+                versions[pkg] = None
     return versions
 
 

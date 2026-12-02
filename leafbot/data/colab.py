@@ -891,6 +891,27 @@ def generate_demo_datasets(artifact_root: str | Path, *, seed: int = 42) -> list
     return names
 
 
+def _unique_training_filename(dataset: str, rel_file_name: str, *, max_bytes: int = 240) -> str:
+    """Build a deterministic flat filename preserving subfolder/split identity (RV01-001)."""
+    posix_rel = rel_file_name.replace("\\", "/").lstrip("/")
+    p = PurePosixPath(posix_rel)
+    parent_parts = [part for part in p.parts[:-1] if part not in {"", "."}]
+    if not parent_parts:
+        candidate = f"{dataset}__{p.name}"
+    else:
+        rel_hash = hashlib.sha256(posix_rel.encode("utf-8")).hexdigest()[:8]
+        parent_tag = re.sub(r"[^A-Za-z0-9._-]+", "_", parent_parts[-1])[:32]
+        candidate = f"{dataset}__{parent_tag}_{rel_hash}__{p.name}"
+    if len(candidate.encode("utf-8")) <= max_bytes:
+        return candidate
+    rel_hash = hashlib.sha256(posix_rel.encode("utf-8")).hexdigest()[:12]
+    suffix = p.suffix
+    prefix = f"{dataset}__{rel_hash}__"
+    budget = max(8, max_bytes - len(prefix.encode("utf-8")) - len(suffix.encode("utf-8")))
+    stem_bytes = p.stem.encode("utf-8")[:budget].decode("utf-8", errors="ignore")
+    return f"{prefix}{stem_bytes}{suffix}"
+
+
 def prepare_training_data(
     artifact_root: str | Path,
     *,
@@ -928,6 +949,8 @@ def prepare_training_data(
     }
     rows: list[ManifestRow] = []
     flat_path: dict[str, Path] = {}
+    flat_source: dict[str, str] = {}
+    seen_stems: dict[str, str] = {}
     skipped_missing: list[str] = []
     skipped_ambiguous: list[str] = []
     copy_kinds: dict[str, int] = {"copied": 0, "restamped": 0, "rotated": 0}
@@ -953,7 +976,19 @@ def prepare_training_data(
             if attrs.get("label_frame") == "ambiguous":
                 skipped_ambiguous.append(f"{name}/{img['file_name']}: {attrs.get('frame_reason')}")
                 continue
-            flat = f"{name}__{Path(img['file_name']).name}"
+            flat = _unique_training_filename(name, str(img["file_name"]))
+            src_label = f"{name}/{img['file_name']}"
+            if flat in flat_path:
+                raise ValueError(
+                    f"Duplicate training filename {flat!r}: both {flat_source[flat]!r} and "
+                    f"{src_label!r} map to the same output file."
+                )
+            stem = Path(flat).stem
+            if stem in seen_stems:
+                raise ValueError(
+                    f"Duplicate YOLO label stem {stem!r}: both {seen_stems[stem]!r} and "
+                    f"{src_label!r} map to the same label file."
+                )
             kind = write_training_copy(
                 src_file,
                 images_out / flat,
@@ -962,6 +997,8 @@ def prepare_training_data(
             )
             copy_kinds[kind] += 1
             flat_path[flat] = images_out / flat
+            flat_source[flat] = src_label
+            seen_stems[stem] = src_label
             id_map[int(img["id"])] = next_img
             combined["images"].append(
                 {

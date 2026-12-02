@@ -178,8 +178,10 @@ class OnnxDetector:
 
         self._ort_available = list(ort.get_available_providers())
         requested = self.cfg.providers or [ORT_CUDA, ORT_CPU]
-        self._providers = select_providers(requested, self._ort_available)
-        self._session = ort.InferenceSession(str(onnx_path), providers=self._providers)
+        selected = select_providers(requested, self._ort_available)
+        self._session = ort.InferenceSession(str(onnx_path), providers=selected)
+        bound = list(self._session.get_providers())
+        self._providers = bound or selected
         self._input_name = self._session.get_inputs()[0].name
         self._weights_hash = sha256_file(onnx_path)
         self.name = "onnxruntime-cuda" if self._providers[0] == ORT_CUDA else "onnxruntime-cpu"

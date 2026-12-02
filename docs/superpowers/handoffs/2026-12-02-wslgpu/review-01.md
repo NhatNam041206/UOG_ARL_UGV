@@ -1,0 +1,16 @@
+# Review 01: wslgpu
+
+Status: CHANGES_REQUIRED (fix round 1 of 3)
+
+Verified by Claude myself in WSL (files and commands, not the report): S0 results.csv has 15 rows, epoch 15 mAP50 0.83309 / mAP50-95 0.61309; metrics.json split=val, 503 images, mAP50 0.803439; no eval directory for the test split; the local test folder is empty; ORT session really binds CUDAExecutionProvider (1.26.0); the hard-kill run has results.csv epochs [1, 2] without duplicates; the 4 datasets convert to the same counts as on Windows (taken from the report; not re-run by me).
+
+## Issues
+
+- RV01-001 MAJOR (data correctness): coco_train.json of wsl_v1 has 3,519 image records but only 3,503 distinct file names. 16 PlantDoc images share a flat training file name with another PlantDoc image (same basename in TRAIN and TEST, different sizes, e.g. plantdoc__0.jpg 480x360 with 2 boxes and 220x376 with 6 boxes). One copy overwrites the other on disk, so the boxes of those records are paired with the wrong picture (YOLO files: 3,503 images/labels, not 3,519). S0 was trained and validated on this data. Fix: training/canonical file names must be unique (include the source split folder or an id), prepare_training_data must fail hard if two records map to the same file name, add a test with two same-named images in different folders, check the other datasets for the same problem, rebuild the data as wsl_v2 and show images == distinct files == YOLO files for every split. Verify: I will count distinct names per split myself.
+- RV01-002 MINOR (report accuracy): the Done summary says 4(a) peak VRAM 4095.5 MiB; the pasted output shows peak allocated 200.12 and 296.12 MiB (4095.5 is the total VRAM). Correct the report.
+- RV01-003 (scope extension, approved by Claude for this round; these were your Requests 1 to 4): (a) leafbot/export/trt_build.py guard platform_has_fast_fp16 for TensorRT 11, then build the FP16 engine and benchmark it; (b) leafbot/detectors/onnx_det.py name the detector from the provider the session really bound; (c) leafbot/runtime/backends.py, leafbot/export/trt_build.py, leafbot/eval/run_record.py fall back to onnxruntime-gpu / tensorrt-cu12 distribution names when onnxruntime / tensorrt metadata is missing; (d) make the CPU-only assertions in leafbot/testing/smoke.py and tests/unit/test_p7_detectors_and_chain.py, test_cli, test_train_smoke_levels, test_p7_runtime (cold-start benchmark test) host-independent without weakening them (pin providers explicitly in CPU tests, keep a CUDA-conditional assertion). Each with a unit test. After this, WSL pytest must fail only on tests that depend on the Windows worktree git file (test_freeze_final, document) and the missing node binary; paste the exact list.
+- Requests 5 (pyproject extra) and 6 (freeze on Windows): not for AGY; Claude/boss will handle. Request 7 (CLAUDE.md): Claude will edit at merge. Do not touch them.
+
+## After fixing
+
+Rerun S0 on wsl_v2 (val only, test locked), report mAP50 / mAP50-95 next to the earlier numbers with the reason they differ, rerun Windows checks (ruff, format, pytest, smoke) and the WSL pytest. Write fix-01.md (FIXED / DISPUTED / NEED_BOSS / DEFERRED per issue) in the handoff folder and send the callback with type=DONE round=fix-01.
