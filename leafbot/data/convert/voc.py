@@ -14,18 +14,19 @@ from leafbot.data.coco_utils import (
     is_border_truncated,
     save_coco,
 )
+from leafbot.data.names import resolve_reference
 
 
-def _find_image_file(images_dir: Path, filename: str, xml_stem: str) -> Path | None:
-    """Resolve an image referenced by a VOC XML file."""
-    direct = images_dir / filename
-    if direct.is_file():
-        return direct
-    for candidate in images_dir.rglob(Path(filename).name):
-        if candidate.is_file():
-            return candidate
+def _find_image_file(
+    images_dir: Path, filename: str, xml_stem: str, search_dir: Path | None = None
+) -> Path | None:
+    """Resolve an image named by a VOC XML: next to the XML first, then the images root."""
+    folder = search_dir or images_dir
+    found = resolve_reference(images_dir, folder, filename)
+    if found is not None:
+        return found
     for ext in (".jpg", ".jpeg", ".png", ".bmp"):
-        alt = images_dir / f"{xml_stem}{ext}"
+        alt = folder / f"{xml_stem}{ext}"
         if alt.is_file():
             return alt
     return None
@@ -59,11 +60,14 @@ def convert_voc_to_coco(
         root = tree.getroot()
 
         raw_filename = (root.findtext("filename") or "").strip()
-        resolved_img = _find_image_file(img_root, raw_filename or xml_path.stem, xml_path.stem)
+        resolved_img = _find_image_file(
+            img_root, raw_filename or xml_path.stem, xml_path.stem, xml_path.parent
+        )
 
         size_el = root.find("size")
         width = int(float(size_el.findtext("width") or 0)) if size_el is not None else 0
         height = int(float(size_el.findtext("height") or 0)) if size_el is not None else 0
+        size_from_xml = width > 0 and height > 0
         if (width <= 0 or height <= 0) and resolved_img is not None:
             width, height = get_image_size(resolved_img)
         if width <= 0 or height <= 0:
@@ -83,6 +87,8 @@ def convert_voc_to_coco(
                 "file_name": rel_name,
                 "width": width,
                 "height": height,
+                # "xml": the annotation declares this size (orientation check uses it).
+                "attributes": {"size_source": "xml" if size_from_xml else "image"},
             }
         )
 

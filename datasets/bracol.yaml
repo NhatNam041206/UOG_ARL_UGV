@@ -18,3 +18,6 @@ notes: >-
   BRACOL coffee leaves on white paper (abaxial side only). Cannot be used alone for T2
   because it contains only one leaf-side class. Direct Mendeley file URLs require
   browser/API download tokens and are not pinned here.
+  NOTE (verified 2026-12-01): the published Mendeley BRACOL archive is a damaged zip: 1,407 local
+  file headers, no end-of-archive record. It is NOT part of the upload set and is not
+  converted. This card is left as it was apart from this note.

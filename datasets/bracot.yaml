@@ -15,6 +15,11 @@ expected_images: 300
 expected_annotations: null
 count_status: report
 notes: >-
-  Arabica coffee canopy field photos annotated as VGG Image Annotator (VIA) polygons
-  (thousands of leaves; exact count not stated in plan). Recount after download with
-  `leafbot data stats`.
+  Arabica coffee canopy field photos annotated as VGG Image Annotator (VIA) polygons. Real
+  archive (Mendeley v1, verified 2026-12-01): `bracot-data/train/` (240 images, 1,318 polygons)
+  and `bracot-data/test/` (60 images, 344 polygons), each with `via_export_json.json` and an
+  `*_annotation_coco.json` twin. The converter reads both VIA files and ignores the COCO
+  twins (checked identical in image names and boxes within 1 px). Total: 300 images, 1,662
+  polygons, matching the published 1,662 instances. The dataset's own train/test folders are
+  kept as `source_split` metadata only; the project's group split is used for training and
+  evaluation, not the dataset's test folder.

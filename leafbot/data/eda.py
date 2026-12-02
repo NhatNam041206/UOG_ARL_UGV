@@ -30,6 +30,7 @@ import numpy as np
 from leafbot.data.coco_utils import load_coco
 from leafbot.data.dedup import group_near_duplicates
 from leafbot.data.manifest import load_manifest
+from leafbot.data.orientation import read_in_frame
 from leafbot.data.splits import check_split_leakage, load_splits_dir
 from leafbot.data.stats import (
     REFERENCE_FRAME_HEIGHT_PX,
@@ -118,6 +119,12 @@ def _plot_hist(
     fig.savefig(path)
     plt.close(fig)
     return path
+
+
+def _label_frame(img: Mapping[str, Any]) -> str:
+    """The frame the image's labels use (leafbot/data/orientation.py). Ambiguous reads stored."""
+    frame = str((img.get("attributes") or {}).get("label_frame", "none"))
+    return frame if frame in {"stored", "displayed", "none"} else "stored"
 
 
 def _sample_grid(
@@ -210,7 +217,8 @@ def run_eda(
     missing_files: list[str] = []
     corrupt_files: list[str] = []
     size_mismatch: list[str] = []
-    decoded: dict[int, tuple[int, int]] = {}  # image id -> (height, width)
+    decoded: dict[int, tuple[int, int]] = {}  # image id -> (height, width), in the label frame
+    frame_by_id: dict[int, str] = {}
     paths: dict[int, Path] = {}
     if have_images:
         for img in images:
@@ -222,7 +230,9 @@ def run_eda(
             if not path.is_file():
                 missing_files.append(str(img["file_name"]))
                 continue
-            pixels = cv2.imread(str(path), cv2.IMREAD_COLOR)
+            frame = _label_frame(img)
+            frame_by_id[iid] = frame
+            pixels = read_in_frame(path, frame)
             if pixels is None:
                 corrupt_files.append(str(img["file_name"]))
                 continue
@@ -363,7 +373,7 @@ def run_eda(
             items = []
             for pos in chosen:
                 iid = candidates[int(pos)]
-                pixels = cv2.imread(str(paths[iid]), cv2.IMREAD_COLOR)
+                pixels = read_in_frame(paths[iid], frame_by_id.get(iid, "stored"))
                 if pixels is None:
                     continue
                 boxes = boxes_by_image.get(iid, [])

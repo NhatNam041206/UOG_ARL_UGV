@@ -15,6 +15,7 @@ from leafbot.data.coco_utils import (
     polygon_to_bbox_and_area,
     save_coco,
 )
+from leafbot.data.names import resolve_reference
 
 
 def _extract_labelbox_records(raw: Any) -> list[dict[str, Any]]:
@@ -51,9 +52,23 @@ def _extract_objects_and_classifications(
             if isinstance(raw_objects, list):
                 objects.extend(o for o in raw_objects if isinstance(o, dict))
             else:
+                # RoCoLe (Labelbox v1 export): {"Leaf": [{"state": "healthy", "geometry": [...]}],
+                # "classification": "healthy"}. The polygon and its state are kept; the plain
+                # "classification" string is read below.
+                for item in label.get("Leaf") or []:
+                    if isinstance(item, dict) and isinstance(item.get("geometry"), list):
+                        objects.append(
+                            {
+                                "value": "leaf",
+                                "polygon": item["geometry"],
+                                "state": item.get("state"),
+                            }
+                        )
                 # Very old Labelbox format: {"Label": {"leaf_class": [{"geometry": [...]}]}}
                 for cls_name, geom_list in label.items():
-                    if cls_name == "classifications" or not isinstance(geom_list, list):
+                    if cls_name in {"classifications", "classification", "Leaf"}:
+                        continue
+                    if not isinstance(geom_list, list):
                         continue
                     for item in geom_list:
                         if isinstance(item, dict) and "geometry" in item:
@@ -68,6 +83,9 @@ def _extract_objects_and_classifications(
                             classifications[key] = ans.get("value") or ans.get("title")
                         else:
                             classifications[key] = ans
+        plain = label.get("classification") if isinstance(label, dict) else None
+        if isinstance(plain, str) and plain.strip():
+            classifications["classification"] = plain.strip()
         return external_id, objects, classifications
 
     # Labelbox v2 format
@@ -97,14 +115,7 @@ def _extract_objects_and_classifications(
 
 
 def _resolve_image_path(images_dir: Path, external_id: str) -> Path | None:
-    direct = images_dir / external_id
-    if direct.is_file():
-        return direct
-    name = Path(external_id).name
-    for candidate in images_dir.rglob(name):
-        if candidate.is_file():
-            return candidate
-    return None
+    return resolve_reference(images_dir, images_dir, external_id)
 
 
 def convert_labelbox_to_coco(
@@ -162,7 +173,11 @@ def convert_labelbox_to_coco(
 
         for obj in objects:
             orig_class = str(
-                obj.get("title") or obj.get("name") or obj.get("value") or "leaf"
+                row_classifications.get("classification")
+                or obj.get("title")
+                or obj.get("name")
+                or obj.get("value")
+                or "leaf"
             ).strip()
             segmentation: list[list[float]] | None = None
             bbox: tuple[float, float, float, float] | None = None
@@ -207,6 +222,8 @@ def convert_labelbox_to_coco(
             attrs: dict[str, Any] = {"original_class": orig_class}
             if row_classifications:
                 attrs.update(row_classifications)
+            if obj.get("state") is not None:
+                attrs["state"] = obj["state"]
 
             ann_entry: dict[str, Any] = {
                 "id": ann_id,

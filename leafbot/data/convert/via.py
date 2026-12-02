@@ -16,6 +16,7 @@ from leafbot.data.coco_utils import (
     polygon_to_bbox_and_area,
     save_coco,
 )
+from leafbot.data.names import resolve_reference
 
 
 def _ellipse_polygon(cx: float, cy: float, rx: float, ry: float, num_pts: int = 24) -> list[float]:
@@ -34,14 +35,10 @@ def _extract_via_entries(raw: dict[str, Any]) -> list[dict[str, Any]]:
     return [entry for entry in meta.values() if isinstance(entry, dict) and "filename" in entry]
 
 
-def _resolve_via_image(images_dir: Path, filename: str) -> Path | None:
-    direct = images_dir / filename
-    if direct.is_file():
-        return direct
-    for candidate in images_dir.rglob(Path(filename).name):
-        if candidate.is_file():
-            return candidate
-    return None
+def _resolve_via_image(
+    images_dir: Path, filename: str, search_dir: Path | None = None
+) -> Path | None:
+    return resolve_reference(images_dir, search_dir or images_dir, filename)
 
 
 def convert_via_to_coco(
@@ -67,7 +64,7 @@ def convert_via_to_coco(
 
     for entry in sorted(entries, key=lambda e: str(e.get("filename", ""))):
         filename = str(entry["filename"]).strip()
-        resolved_img = _resolve_via_image(img_root, filename)
+        resolved_img = _resolve_via_image(img_root, filename, src_path.parent)
 
         width = int(entry.get("width") or 0)
         height = int(entry.get("height") or 0)

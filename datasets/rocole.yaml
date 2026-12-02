@@ -12,9 +12,19 @@ manual_instructions: >-
   "Download All" to fetch the RoCoLe image and Labelbox JSON archive, and place the
   downloaded archive under $ARTIFACT_ROOT/data/raw/rocole/.
 expected_images: 1560
-expected_annotations: 2329
-count_status: report
+expected_annotations: 1560
+count_status: verified
 notes: >-
-  Robusta coffee leaves captured with phone camera in field conditions. Polygons in
-  Labelbox JSON format plus adaxial/abaxial side metadata for T2. Direct Mendeley file
-  URLs require interactive browser/API tokens and are not pinned here.
+  Robusta coffee leaves photographed in the field (phone camera). Real archive (Mendeley
+  v2, verified 2026-12-01): `RoCoLe A robusta coffee leaf images dataset/` with
+  `Annotations/RoCoLE-json.json` (Labelbox v1: one Leaf polygon per row, its `state` and a
+  `classification` string) and `Photos/` (1,560 JPG). The converter reads the Labelbox JSON
+  only. Counts from the archive: 1,560 images, 1,560 polygons, 6 disease classes (healthy 791,
+  rust_level_1 344, red_spider_mite 167, rust_level_2 166, rust_level_3 62, rust_level_4 30).
+  expected_images and expected_annotations are the MEASURED archive values (1,560 and 1,560).
+  The published figure of 2,329 objects (source: the original dataset card entry, not checked
+  against a file) is NOT reproduced by any file in this archive and is kept here as a note only. Side metadata (adaxial/abaxial) is
+  NOT in the archive, so the T2 side task cannot be built from it. All 1,560 photos carry EXIF
+  orientation 6 or 8 and all polygons lie in the stored (landscape) frame; see
+  docs/DATA.md "Real archive layouts". Direct Mendeley file URLs need browser tokens and are
+  not pinned here.

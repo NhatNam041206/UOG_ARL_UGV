@@ -91,8 +91,16 @@ by more than 2x) and a short guide for the decision: rescale each dataset to the
 
 Every dataset card in `datasets/*.yaml` has a row in Step 3 with its license, whether the download is manual,
 the upload name (`<name>.zip`), and the card's instructions. `leaf_local` is your own labeled captures: zip
-`images/`, `annotations/coco.json` (canonical single-class `leaf` COCO, file names relative to `images/`) and
-`manifest.csv` as `leaf_local.zip`. The manifest enables the plant and session group split.
+`images/`, `annotations/coco.json` (canonical single-class `leaf` COCO) and `manifest.csv` as `leaf_local.zip`.
+In that COCO, each `file_name` is relative to the extraction root, so write it as `images/<file>.jpg`. The manifest
+enables the plant and session group split.
+
+**The real archives are not flat.** Each dataset zip has a top folder (for example `bracot-data/`,
+`RoCoLe A robusta coffee leaf images dataset/`, `PlantDoc-Object-Detection-Dataset-master/`), and the annotation
+files sit in subfolders. The converters search recursively under `data/raw/<name>/` with per-dataset rules, so
+you upload the zip unchanged. The layouts, the counts and what each converter reads are in
+`docs/DATA.md` under "Real archive layouts". If a required file is missing, the step reports the patterns it
+searched and the names it found.
 
 Datasets with format `classification` or `images_only` have no boxes; they are reported and not used for box EDA.
 

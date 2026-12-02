@@ -95,6 +95,82 @@ Inspect the rendered overlay images in `--check-dir` (green = normal leaf, blue-
 
 ---
 
+## Real archive layouts
+
+The three public archives in the upload set were read from the zips themselves (the zips are
+not modified; the SHA-256 values are in `SHA256SUMS`). Each row lists what the converter reads and
+what it deliberately ignores. Layout rules live in `leafbot/data/convert/layouts.py`; they search
+recursively under `data/raw/<name>/`, so a single top-level folder is handled.
+
+| Dataset | Zip top folder and contents | Converter input (read) | Ignored (and why) |
+|---|---|---|---|
+| `bracot` | `bracot-data/train/` (240 JPG, `via_export_json.json`, `train_annotation_coco.json`), `bracot-data/test/` (60 JPG, same pair) | both `via_export_json.json` (VIA polygons), merged | `*_annotation_coco.json`: same objects (checked: same image names, boxes within 1 px for all 300 images) |
+| `rocole` | `RoCoLe A robusta coffee leaf images dataset/Annotations/` (`RoCoLE-json.json`, `RoCoLE-coco.json`, `RoCoLE-csv.csv`, `RoCoLe-voc.tar.gz`, `RoCoLe-classes.xlsx`), `.../Photos/` (1,560 JPG) | `RoCoLE-json.json` (Labelbox v1: one `Leaf` polygon per row, `state`, `classification`) | `RoCoLE-coco.json` (URL file names, string ids: not readable by the COCO converter); CSV and VOC tar (same objects); class table |
+| `plantdoc` | `PlantDoc-Object-Detection-Dataset-master/TRAIN/` and `TEST/` (JPG and XML pairs), `train_labels.csv`, `test_labels.csv` | the XML files in both folders (Pascal VOC), resolved per folder | the CSVs (same boxes as the XML: 8,921 CSV rows = 8,921 XML objects) |
+
+**Split folders are information, not the test split.** Each image keeps `source_split` (`train`, `test`)
+and `source_annotation` in its COCO attributes, so the dataset's own folders are visible. The project does
+**not** use the datasets' test folders as the locked test split. Training data uses the project's group split
+(`leafbot data split`, whole sessions to one side, leakage check), which is what the test numbers come from.
+
+### Counts from the real archives (pasted from the run, 2026-12-01)
+
+| Dataset | Images (converted) | Boxes (converted) | Raw objects in source | Published (card or plan) | Difference and reason |
+|---|---|---|---|---|---|
+| `bracot` | 300 | 1,662 | 1,662 | 300 images, 1,662 instances | none; matches |
+| `rocole` | 1,560 | 1,560 | 1,560 | 1,560 images, 2,329 objects (card) | 2,329 is not reproduced by any file in the archive (VOC tar, CSV and COCO hold the same 1,560). Reported, not forced |
+| `plantdoc` | 2,593 (one per XML) | 8,921 | 8,921 | 2,569 images, 8,851 boxes (plan) | 24 more images than the plan, 70 more boxes. The archive has 2,593 XML files; 2 XML reference JPGs that are not in the archive (their 5 boxes are excluded from training data). Reported, not forced |
+
+Nothing is dropped in conversion (`dropped_objects` = 0 for all three). Each run writes
+`canonical/<name>/conversion_report.json` with the inputs, the split folders, the searched patterns and the
+raw object count, so these numbers can be re-checked.
+
+### Image orientation (EXIF): the frame the labels use
+
+A JPEG has stored pixels and an EXIF orientation tag. OpenCV's default read and Ultralytics' loader
+rotate the pixels by that tag, so a label drawn on the stored pixels can look wrong to the trainer.
+Each image is therefore given a label frame, decided once and never guessed (`leafbot/data/orientation.py`):
+
+- **Declared size** (PlantDoc XML `<size>`): equal to the stored size means `stored`; equal to the stored
+  size with width and height swapped, with orientation 5 to 8, means `displayed`; anything else is `ambiguous`.
+- **No declared size** (RoCoLe, BRACOT, VIA and Labelbox sizes come from the image): every label point fits the
+  stored frame and not the displayed frame means `stored`; the reverse means `displayed`; otherwise `ambiguous`.
+- **Orientation 0 or 1**: no rotation, so no frame question (`none`).
+- **Orientation 2, 3, 4**: the size is kept, so the frame cannot be decided: `ambiguous`.
+- **Ambiguous images are excluded from training and listed** (file name and reason) in
+  `canonical/<name>/conversion_report.json` and in the training preparation output. Labels are never changed.
+
+**Training copies** are written in the frame the labels use. A `stored` image is written with its stored
+pixels and no tag. A `displayed` image is written with the rotation applied to the pixels. Both are re-encoded
+once as JPEG at quality 95 (the only lossy step). Orientation-1 images are copied byte for byte. The EDA reads
+images in the same frame, so its size and outside-image counts mean what they say.
+
+The real archives, as measured in this phase:
+- **RoCoLe:** all 1,560 photos carry orientation 6 (1,501) or 8 (59). The labels are on the stored frame
+  (1,558 images fit the stored frame only; 2 small, central polygons fit both frames and are excluded as
+  ambiguous). Nothing is on the displayed frame.
+- **BRACOT:** all 300 photos have orientation 1. No frame question.
+- **PlantDoc:** of the 2,591 readable JPG, 2,557 have orientation 1 (or no tag). Among the rest, the declared
+  XML size decides 21 `stored` and 5 `displayed`. 8 images are `ambiguous` and excluded: 3 with orientation 3
+  (size kept, frame not decidable), 5 whose XML size matches neither frame. 2 XML names point at JPGs that are
+  missing from the archive.
+
+### Windows file names (PlantDoc)
+
+PlantDoc contains names Windows cannot store: 183 names with `?` (for example `1421_0.jpeg?itok=FMtmgePj.jpg`),
+and 10 pairs that differ only by case (`Blueberry-Leaf.jpg` and `blueberry-leaf.jpg`). On Windows the extraction
+writes `%3F` for `?` and a `~2` suffix for the second name of a case pair, and writes `_name_map.json` (archive
+path to disk path). `resolve_reference` reads that map first, so the XML references still reach the right file.
+On Linux and macOS nothing changes. The Windows behaviour is tested with `windows=True` on every platform; the
+POSIX `?` test is marked to run only on POSIX.
+
+### Missing or damaged archives
+
+- `bracol`: the published Mendeley archive is a damaged zip (verified 2026-12-01: 1,407 local file headers, no
+  end-of-archive record). It is not in the upload set and is not converted.
+- `rocole` and others: if a required annotation file is missing, conversion reports `failed` with the searched
+  patterns and the first 25 names found in the folder.
+
 ## 4. Dataset Inventory (`leafbot data stats`)
 
 `leafbot data stats` recounts exact images, annotated vs empty/negative images, boxes, masks, ignore/truncated counts, box area/short-side size buckets, and image resolutions. It writes `$ARTIFACT_ROOT/data/INVENTORY.md` and can write a copy to `docs/DATA_INVENTORY.md` (`--doc-copy`):

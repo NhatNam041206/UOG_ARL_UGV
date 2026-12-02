@@ -13,10 +13,24 @@ files:
     extract: true
 manual_download: false
 manual_instructions: ""
-expected_images: 2569
-expected_annotations: 8851
+expected_images: 2593
+expected_annotations: 8921
 count_status: verified
 notes: >-
-  13 species, 30 classes (field and web images) in Pascal VOC XML format;
-  merged to single class `leaf`. Direct GitHub master archive URL verified via HTTP HEAD
-  (200 OK, application/zip); SHA-256 will be recorded on first Colab download.
+  13 species, 30 classes (field and web images), Pascal VOC XML, merged to single class
+  `leaf`. Real archive (GitHub master zip, SHA-256 5a1c4e74...5c68ac recorded 2026-12-01):
+  `PlantDoc-Object-Detection-Dataset-master/TRAIN/` and `TEST/`, each with JPG and XML.
+  The converter reads the XML files in both folders (per-folder file resolution, because
+  16 JPG basenames and 17 XML basenames repeat across the two folders). Counts from the
+  archive: 2,593 images with XML (11 with no objects), 8,921 boxes (equal to the CSV rows and
+  the XML objects), 2 XML references to JPGs that are not in the archive (NCLB.jpg,
+  powdery-mildew-on-squash-leaves.jpg; their 5 boxes are excluded from training data).
+  expected_images and expected_annotations are the MEASURED archive values (2,593 images with
+  XML, 8,921 boxes). The published figures (2,569 images, 8,851 boxes; source: the project plan)
+  are kept here as notes only and are not matched by the archive. Windows
+  only: 183 file names contain '?' (replaced by `%3F` on disk) and 10 pairs differ only by
+  case (second copy gets `~2`); `_name_map.json` records every change. 36 images carry a
+  non-normal EXIF orientation tag. Each image is given a label frame (stored, displayed, or
+  ambiguous and excluded: 8 images, 3 with orientation 3 and 5 whose XML size matches neither
+  frame). The EDA, read in the label frame, reports 5 size mismatches. See docs/DATA.md
+  "Real archive layouts".

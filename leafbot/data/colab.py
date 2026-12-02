@@ -57,19 +57,34 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _safe_extract(zip_path: Path, dest: Path) -> list[str]:
-    """Extract a zip into `dest`, refusing entries that would leave `dest` (zip-slip)."""
+def _safe_extract(zip_path: Path, dest: Path, *, windows: bool | None = None) -> list[str]:
+    """Extract a zip into `dest`, refusing entries that would leave `dest` (zip-slip).
+
+    On Windows, members are written under Windows-safe, case-unique names (see `leafbot.data.names`)
+    and the mapping is saved as `_name_map.json`. Elsewhere the archive is extracted unchanged.
+    """
+    from leafbot.data.names import name_map_from_plan, plan_extraction, write_name_map
+
+    is_windows = (os.name == "nt") if windows is None else windows
     dest.mkdir(parents=True, exist_ok=True)
     root = dest.resolve()
-    names: list[str] = []
     with zipfile.ZipFile(zip_path) as archive:
+        members = [m for m in archive.namelist() if not m.endswith("/")]
         for member in archive.infolist():
             target = (dest / member.filename).resolve()
             if root != target and root not in target.parents:
                 raise ValueError(f"Refusing to extract {member.filename!r}: it leaves {dest}")
-        archive.extractall(dest)
-        names = archive.namelist()
-    return names
+        if not is_windows:
+            archive.extractall(dest)
+            return archive.namelist()
+        plan = plan_extraction(members, windows=True)
+        for member, disk in plan.items():
+            target = dest / disk
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(member) as src, target.open("wb") as out:
+                shutil.copyfileobj(src, out)
+        write_name_map(dest, name_map_from_plan(plan))
+        return members
 
 
 def _sums_entry(sums_path: Path, filename: str) -> str | None:
@@ -526,39 +541,65 @@ def convert_to_canonical(
             "status": "skipped",
             "reason": f"format `{card.format}` has no box annotations, so no box EDA",
         }
-    from leafbot.data.coco_utils import load_coco, save_coco, validate_canonical_coco
+    from leafbot.data.coco_utils import save_coco
+    from leafbot.data.convert.layouts import (
+        convert_inputs,
+        count_raw_objects,
+        discover_inputs,
+        images_root_for,
+    )
 
     out_coco.parent.mkdir(parents=True, exist_ok=True)
     try:
-        if card.format == "coco":
-            src_coco = src / "annotations" / "coco.json"
-            if not src_coco.is_file():
-                return {
-                    "name": name,
-                    "status": "skipped",
-                    "reason": "no annotations/coco.json in the archive",
-                }
-            coco = load_coco(src_coco)
-            errors = validate_canonical_coco(coco)
-            if errors:
-                return {"name": name, "status": "failed", "reason": "; ".join(errors[:3])}
-            save_coco(coco, out_coco)
-        else:
-            from leafbot.data.convert import convert_dataset
-
-            coco = convert_dataset(card.format, src, src, output_path=out_coco)
+        inputs, discovery = discover_inputs(src, name, card.format)
+    except FileNotFoundError as exc:
+        return {"name": name, "status": "failed", "reason": str(exc)}
+    images_root = images_root_for(src, name)
+    try:
+        coco, parts = convert_inputs(src, images_root, card.format, inputs)
     except Exception as exc:  # noqa: BLE001 - report the converter error, keep going
         return {"name": name, "status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
+    from leafbot.data.orientation import annotate_label_frames
+
+    frames = annotate_label_frames(coco, images_root)
+    save_coco(coco, out_coco)
+    raw_objects = count_raw_objects(card.format, inputs)
+    boxes = len(coco.get("annotations", []))
+    ignore = sum(1 for a in coco.get("annotations", []) if int(a.get("ignore", 0) or 0))
+    truncated = sum(1 for a in coco.get("annotations", []) if a.get("truncated"))
+    report = {
+        "dataset": name,
+        "format": card.format,
+        "discovery": discovery,
+        "inputs": parts,
+        "images": len(coco.get("images", [])),
+        "boxes": boxes,
+        "raw_objects": raw_objects,
+        "dropped_objects": raw_objects - boxes,
+        "ignore_flags": ignore,
+        "truncated_flags": truncated,
+        "images_root": str(images_root),
+        "label_frames": frames["counts"],
+        "ambiguous_frame_images": frames["ambiguous"],
+    }
+    (out_coco.parent / "conversion_report.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     (out_coco.parent / "meta.json").write_text(
-        json.dumps({"images_dir": str(src), "source_format": card.format}, indent=2),
+        json.dumps({"images_dir": str(images_root), "source_format": card.format}, indent=2),
         encoding="utf-8",
     )
     return {
         "name": name,
         "status": "converted",
         "coco": str(out_coco),
-        "images": len(coco.get("images", [])),
-        "boxes": len(coco.get("annotations", [])),
+        "images": report["images"],
+        "boxes": boxes,
+        "raw_objects": raw_objects,
+        "dropped_objects": report["dropped_objects"],
+        "ignore_flags": ignore,
+        "truncated_flags": truncated,
+        "inputs": [p["input"] for p in parts],
     }
 
 
@@ -712,6 +753,7 @@ def prepare_training_data(
     from leafbot.data.dedup import group_near_duplicates
     from leafbot.data.export_yolo import export_coco_to_yolo
     from leafbot.data.manifest import ManifestRow, load_manifest
+    from leafbot.data.orientation import write_training_copy
     from leafbot.data.splits import (
         assert_no_split_leakage,
         filter_coco_by_images,
@@ -730,6 +772,8 @@ def prepare_training_data(
     rows: list[ManifestRow] = []
     flat_path: dict[str, Path] = {}
     skipped_missing: list[str] = []
+    skipped_ambiguous: list[str] = []
+    copy_kinds: dict[str, int] = {"copied": 0, "restamped": 0, "rotated": 0}
     next_img = 1
     next_ann = 1
     for name in names:
@@ -748,8 +792,18 @@ def prepare_training_data(
             if not src_file.is_file():
                 skipped_missing.append(f"{name}/{img['file_name']}")
                 continue
+            attrs = img.get("attributes") or {}
+            if attrs.get("label_frame") == "ambiguous":
+                skipped_ambiguous.append(f"{name}/{img['file_name']}: {attrs.get('frame_reason')}")
+                continue
             flat = f"{name}__{Path(img['file_name']).name}"
-            shutil.copy2(src_file, images_out / flat)
+            kind = write_training_copy(
+                src_file,
+                images_out / flat,
+                str(attrs.get("label_frame", "none")),
+                int(attrs.get("exif_orientation") or 1),
+            )
+            copy_kinds[kind] += 1
             flat_path[flat] = images_out / flat
             id_map[int(img["id"])] = next_img
             combined["images"].append(
@@ -817,6 +871,8 @@ def prepare_training_data(
         "dataset_version": dataset_version,
         "datasets": names,
         "missing": skipped_missing,
+        "ambiguous_frame": skipped_ambiguous,
+        "copy_kinds": copy_kinds,
         "images": len(combined["images"]),
         "boxes": len(combined["annotations"]),
         "split_images": {k: len(v) for k, v in split_files.items()},
