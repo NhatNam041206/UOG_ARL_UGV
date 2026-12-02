@@ -345,7 +345,7 @@ def test_gpu_and_ram_collectors_never_fail() -> None:
         )
 
     ram = collect_host_ram(
-        artifact_root=r"\\wsl$\Ubuntu-22.04\home\nhatnam\leafbot-run\artifacts",
+        artifact_root=r"\\wsl$\Ubuntu-22.04\home\user\leafbot-run\artifacts",
         runner=_ok_meminfo,
     )
     assert ram is not None

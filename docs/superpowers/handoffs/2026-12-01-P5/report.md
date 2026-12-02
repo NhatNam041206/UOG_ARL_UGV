@@ -1,7 +1,7 @@
 # Handoff: P5
 
 > Date: 2026-12-01
-> Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P5` (branch `phase/P5`, base `17e6002`)
+> Worktree: `<workspace>\leafbot-vision-P5` (branch `phase/P5`, base `17e6002`)
 > Implementer: AGY
 > Git state: Uncommitted working tree (no commits, pushes, tags, or merges; awaiting Claude review and boss approval).
 
@@ -38,7 +38,7 @@
 
 ## Checks
 
-All checks were run from `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P5` with `PYTHONPATH=D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P5`.
+All checks were run from `<workspace>\leafbot-vision-P5` with `PYTHONPATH=<workspace>\leafbot-vision-P5`.
 
 - `ruff check --no-cache .` → exit 0:
 ```text
@@ -54,7 +54,7 @@ All checks passed!
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.0.2, pluggy-1.6.0
-rootdir: D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P5
+rootdir: <workspace>\leafbot-vision-P5
 configfile: pyproject.toml
 testpaths: tests
 plugins: anyio-4.6.2.post1, cov-7.0.0

@@ -1,6 +1,6 @@
 # Handoff: P6 (postprocess, tracking, confidence, crops)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P6`, branch `phase/P6`, base `main` ae3e3ed.
+Worktree: `<workspace>\leafbot-vision-P6`, branch `phase/P6`, base `main` ae3e3ed.
 Nothing committed, pushed, tagged or merged. Working tree only.
 Implementer: continued from the AGY partial work (see Deviations, item 1).
 

@@ -1,6 +1,6 @@
 # Handoff: moredata (black gram converter, SoyCotton converter, damaged archives)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-moredata`, branch `phase/moredata`, base `main` da1ffe9.
+Worktree: `<workspace>\leafbot-vision-moredata`, branch `phase/moredata`, base `main` da1ffe9.
 **Nothing committed, pushed, tagged, or merged.** Changes are in the working tree only.
 `colab_datasets\` was only read. The four zips keep their sizes (blackgram 73,637,452; bracot 1,232,829,574;
 plantdoc 994,774,747; rocole 2,245,588,288). `soycotton.zip` is not on disk.
@@ -87,7 +87,7 @@ difference is the one zero-height object.
 ```
 No SKIPPED line (`grep -c SKIPPED` = 0). The 2 deselected are the real-data tests (no variable set).
 
-Real-data tests (`LEAFBOT_REAL_DATA_ZIPS="D:/GW_UNIVERSITY/ARL/UGV/colab_datasets"`):
+Real-data tests (`LEAFBOT_REAL_DATA_ZIPS="<workspace>/colab_datasets"`):
 ```
 tests/e2e/test_real_data_zips.py::test_blackgram_real_archive_counts PASSED   (16.30 s)
 tests/e2e/test_real_data_zips.py::test_real_archives_convert_with_expected_counts PASSED

@@ -1,6 +1,6 @@
 # Handoff: P8 (web app)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P8`, branch `phase/P8`, base `main` ae3e3ed. Nothing committed, pushed, tagged, or merged.
+Worktree: `<workspace>\leafbot-vision-P8`, branch `phase/P8`, base `main` ae3e3ed. Nothing committed, pushed, tagged, or merged.
 
 Note on hand-over: AGY ran out of quota mid-phase. This round continued the files already on disk (no rewrite). Changes made in this round are listed under "Done" as "this round".
 

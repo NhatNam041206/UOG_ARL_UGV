@@ -3,16 +3,16 @@
 ## Done
 
 - Removed `datasets/soycotton.yaml`.
-- Removed `"soycotton"` layout entry from [leafbot/data/convert/layouts.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-rmsoy/leafbot/data/convert/layouts.py) (keeping `plantdoc`, `bracot`, `rocole`, `blackgram`, and `leaf_local` untouched).
-- Audited RLE usage across the entire repository: `leafbot/data/convert/rle.py` and COCO-RLE decoding in `leafbot/data/convert/coco.py` were used **only** by SoyCotton (no other dataset card uses COCO RLE masks; `leafbot/data/export_scale.py` uses `pycocotools.mask` independently and was kept untouched). Deleted `leafbot/data/convert/rle.py` and removed the RLE branch from [leafbot/data/convert/coco.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-rmsoy/leafbot/data/convert/coco.py).
-- Removed all SoyCotton references from [docs/DATA.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-rmsoy/docs/DATA.md) and [docs/COLAB.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-rmsoy/docs/COLAB.md) (`docs/LOCAL_WSL.md` and `README.md` had zero SoyCotton references).
-- Regenerated [notebooks/leafbot_colab_train_eda.ipynb](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-rmsoy/notebooks/leafbot_colab_train_eda.ipynb) via `python -m leafbot.data.colab_notebook --out notebooks/leafbot_colab_train_eda.ipynb` (`leafbot/data/colab_notebook.py` had no hardcoded SoyCotton references and builds dynamically from `datasets/*.yaml`).
-- Replaced `tests/unit/test_blackgram_soycotton.py` with [tests/unit/test_blackgram_and_archives.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-rmsoy/tests/unit/test_blackgram_and_archives.py), removing only the SoyCotton and `convert.rle` tests while keeping all black gram, pinned-size/checksum (`plantdoc`, `rocole`, `bracot`, `blackgram`), damaged-archive, MD5, and Drive-copy tests.
+- Removed `"soycotton"` layout entry from [leafbot/data/convert/layouts.py](file:///<workspace>/leafbot-vision-rmsoy/leafbot/data/convert/layouts.py) (keeping `plantdoc`, `bracot`, `rocole`, `blackgram`, and `leaf_local` untouched).
+- Audited RLE usage across the entire repository: `leafbot/data/convert/rle.py` and COCO-RLE decoding in `leafbot/data/convert/coco.py` were used **only** by SoyCotton (no other dataset card uses COCO RLE masks; `leafbot/data/export_scale.py` uses `pycocotools.mask` independently and was kept untouched). Deleted `leafbot/data/convert/rle.py` and removed the RLE branch from [leafbot/data/convert/coco.py](file:///<workspace>/leafbot-vision-rmsoy/leafbot/data/convert/coco.py).
+- Removed all SoyCotton references from [docs/DATA.md](file:///<workspace>/leafbot-vision-rmsoy/docs/DATA.md) and [docs/COLAB.md](file:///<workspace>/leafbot-vision-rmsoy/docs/COLAB.md) (`docs/LOCAL_WSL.md` and `README.md` had zero SoyCotton references).
+- Regenerated [notebooks/leafbot_colab_train_eda.ipynb](file:///<workspace>/leafbot-vision-rmsoy/notebooks/leafbot_colab_train_eda.ipynb) via `python -m leafbot.data.colab_notebook --out notebooks/leafbot_colab_train_eda.ipynb` (`leafbot/data/colab_notebook.py` had no hardcoded SoyCotton references and builds dynamically from `datasets/*.yaml`).
+- Replaced `tests/unit/test_blackgram_soycotton.py` with [tests/unit/test_blackgram_and_archives.py](file:///<workspace>/leafbot-vision-rmsoy/tests/unit/test_blackgram_and_archives.py), removing only the SoyCotton and `convert.rle` tests while keeping all black gram, pinned-size/checksum (`plantdoc`, `rocole`, `bracot`, `blackgram`), damaged-archive, MD5, and Drive-copy tests.
 - Left `CLAUDE.md`, `pyproject.toml`, `leafbot/core/**`, and `docs/superpowers/handoffs/**` untouched per rules.
 
 ## Checks
 
-### Windows verification (`D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-rmsoy`)
+### Windows verification (`<workspace>\leafbot-vision-rmsoy`)
 
 - `python -m pytest -p no:cacheprovider tests -W ignore` -> `406 passed, 2 deselected in 611.02s (0:10:11)`
 - `python -m ruff check .` -> `All checks passed!`

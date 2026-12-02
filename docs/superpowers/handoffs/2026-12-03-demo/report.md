@@ -3,7 +3,7 @@
 ## Done
 
 ### 1. Val-Only Evaluation, Calibration, ONNX Export, and Registration (CPU-Only)
-- Inspected `/home/nhatnam/leafbot-run/artifacts/runs/eval/val_yolo11n_e6f040a326b7` (was empty) and `runs/train/yolo11n_e6f040a326b7` (`status: done`, `epoch: 50/50`, `best.pt` present; `export/`, `calibration/`, and registry entry were missing).
+- Inspected `~/leafbot-run/artifacts/runs/eval/val_yolo11n_e6f040a326b7` (was empty) and `runs/train/yolo11n_e6f040a326b7` (`status: done`, `epoch: 50/50`, `best.pt` present; `export/`, `calibration/`, and registry entry were missing).
 - Ran the exact existing post-training pipeline (`leafbot.train.queue._post_train_artifacts` + `leafbot.train.notebook_helpers.build_comparison_report`) inside WSL (`~/leafbot-run/.venv`) strictly on **CPU** (`CUDA_VISIBLE_DEVICES=""`, `device="cpu"`, `OMP_NUM_THREADS=4`) against the 503 val images in `data_local/wsl_v2/coco_val.json` (locked test split untouched):
   - **Model ID registered:** `yolo11n_n_640_e6f040a326b7` in `registry/models.yaml` (`status: done`, `dataset_version: wsl_v2`, `train_time_s: 7449.83`)
   - **Val metrics (503 val images, CPU):**
@@ -24,19 +24,19 @@
 ### 2. Web Runtime Fix for CPU-Only ONNX Demo
 - **Blocker found:** `PipelineService._detector_config_for_entry` in `leafbot/web/services/pipeline_service.py` skipped the registered `"onnx"` detector plugin and always fell back to `yolo_ultralytics` (`.pt` on PyTorch/CUDA), and had no way to pin `CPUExecutionProvider` or prevent `unload_active_model()` from importing PyTorch.
 - **Changes made (limited strictly to `leafbot/web/**`):**
-  - [leafbot/web/services/pipeline_service.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-demo/leafbot/web/services/pipeline_service.py):
+  - [leafbot/web/services/pipeline_service.py](file:///<workspace>/leafbot-vision-demo/leafbot/web/services/pipeline_service.py):
     - Added `_resolve_web_providers()` supporting `LEAFBOT_WEB_CPU_ONLY=1` and `LEAFBOT_WEB_PROVIDERS=CPUExecutionProvider` (or explicit constructor kwargs).
     - Updated `_detector_config_for_entry()` for `family == "ultralytics"` to prefer `"onnx"` (`leafbot/detectors/onnx_det.py`) when `export/model.onnx` exists, pinning `providers=["CPUExecutionProvider"]` and skipping TensorRT when CPU-only mode is active (and forcing `device="cpu", half=False` if falling back to `.pt`).
     - Prevented per-request overrides from escalating `providers` or `device` off CPU while CPU-only mode is active, skipped importing `torch` in `unload_active_model()` in CPU-only mode (saves RAM), and exposed `cpu_only` + `ort_providers` in `GET /api/configs`.
-  - [leafbot/web/app.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-demo/leafbot/web/app.py): forwarded optional `providers` and `cpu_only` kwargs to `PipelineService`.
-  - Added unit tests in [tests/web/test_cpu_onnx_provider.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-demo/tests/web/test_cpu_onnx_provider.py).
-- Wrote operator guide in [docs/DEMO.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-demo/docs/DEMO.md).
+  - [leafbot/web/app.py](file:///<workspace>/leafbot-vision-demo/leafbot/web/app.py): forwarded optional `providers` and `cpu_only` kwargs to `PipelineService`.
+  - Added unit tests in [tests/web/test_cpu_onnx_provider.py](file:///<workspace>/leafbot-vision-demo/tests/web/test_cpu_onnx_provider.py).
+- Wrote operator guide in [docs/DEMO.md](file:///<workspace>/leafbot-vision-demo/docs/DEMO.md).
 
 ### 3. Detached Web Server (Running Now)
 - Started in WSL (`~/leafbot-run/.venv`, `env.sh`, single uvicorn worker on `127.0.0.1:8000`, reachable from Windows at `http://localhost:8000`) via Windows `Start-Process -FilePath wsl.exe -WindowStyle Hidden`:
   - **Windows `wsl.exe` PID:** `65652`
   - **WSL uvicorn PID:** `3523` (`RSS = 480,148 KB` / ~469 MB RAM; verified **not** in `nvidia-smi --query-compute-apps` — 0 MiB VRAM)
-  - **Log file:** `D:\GW_UNIVERSITY\ARL\UGV\web_demo.log`
+  - **Log file:** `<workspace>\web_demo.log`
   - **How to stop:**
     ```powershell
     wsl -d Ubuntu-22.04 -- bash -lc "kill 3523"
@@ -45,7 +45,7 @@
 
 ## Checks
 
-### Ruff & Targeted Web Unit Tests (`D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-demo`)
+### Ruff & Targeted Web Unit Tests (`<workspace>\leafbot-vision-demo`)
 
 ```text
 $ python -m ruff check leafbot/web/app.py leafbot/web/services/pipeline_service.py tests/web/test_cpu_onnx_provider.py
@@ -78,7 +78,7 @@ $ python -m pytest -p no:cacheprovider tests/web/test_api_endpoints.py -W ignore
 - **GPU isolation check:**
   ```text
   $ ps -p 3523 -o pid,rss,vsz,%cpu,cmd
-     3523 480148 2681000 40.6 python -m leafbot.cli web --host 127.0.0.1 --port 8000 --artifact-root /home/nhatnam/leafbot-run/artifacts
+     3523 480148 2681000 40.6 python -m leafbot.cli web --host 127.0.0.1 --port 8000 --artifact-root ~/leafbot-run/artifacts
   $ nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader
   2707, [Not Found], [N/A]
   ```
@@ -98,12 +98,12 @@ $ python -m pytest -p no:cacheprovider tests/web/test_api_endpoints.py -W ignore
 
 *(Note: `test`/`TEST` tokens in filenames are upstream dataset source names; all 5 images come strictly from `data_local/wsl_v2/coco_val.json`. High-res 12–16 MP images dominate PNG overlay encoding in `pipeline_total_ms`; ONNX CPU detector inference itself is `88.6–127.7 ms` warm.)*
 
-### 2. Saved Overlay PNGs (`D:\GW_UNIVERSITY\ARL\UGV\demo_out\`)
+### 2. Saved Overlay PNGs (`<workspace>\demo_out\`)
 
-- `D:\GW_UNIVERSITY\ARL\UGV\demo_out\val_1_bracot__test_c075bcac__20190831_163503_overlay.png` (`14,812,061` bytes)
-- `D:\GW_UNIVERSITY\ARL\UGV\demo_out\val_2_plantdoc__TEST_b631a320__02.-Rust-2017-207u24s_overlay.png` (`24,510,113` bytes)
-- `D:\GW_UNIVERSITY\ARL\UGV\demo_out\val_3_rocole__Photos_920aa181__C1P4E2_overlay.png` (`3,979,711` bytes)
-- Also generated val test clip: `D:\GW_UNIVERSITY\ARL\UGV\demo_out\val_clip_20f.mp4` (20 frames from val split, `640x480`, 10 fps)
+- `<workspace>\demo_out\val_1_bracot__test_c075bcac__20190831_163503_overlay.png` (`14,812,061` bytes)
+- `<workspace>\demo_out\val_2_plantdoc__TEST_b631a320__02.-Rust-2017-207u24s_overlay.png` (`24,510,113` bytes)
+- `<workspace>\demo_out\val_3_rocole__Photos_920aa181__C1P4E2_overlay.png` (`3,979,711` bytes)
+- Also generated val test clip: `<workspace>\demo_out\val_clip_20f.mp4` (20 frames from val split, `640x480`, 10 fps)
 
 ### 3. `/video` Job Flow (`POST /api/jobs/video`)
 

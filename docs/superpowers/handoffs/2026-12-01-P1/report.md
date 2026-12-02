@@ -1,7 +1,7 @@
 # Handoff: P1
 
 > Date: 2026-12-01
-> Repository: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision`
+> Repository: `<workspace>\leafbot-vision`
 > Implementer: AGY
 > Git state: Uncommitted working tree (no commits, pushes, tags, or merges; awaiting boss approval). `CLAUDE.md` updated to `Current phase: P1.`
 
@@ -40,21 +40,21 @@
 
 ## Checks
 
-- `ruff check --no-cache D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision` → exit 0:
+- `ruff check --no-cache <workspace>\leafbot-vision` → exit 0:
 ```text
 All checks passed!
 ```
 
-- `ruff format --check --no-cache D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision` → exit 0:
+- `ruff format --check --no-cache <workspace>\leafbot-vision` → exit 0:
 ```text
 96 files already formatted
 ```
 
-- `pytest D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision\tests -v` → exit 0:
+- `pytest <workspace>\leafbot-vision\tests -v` → exit 0:
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.0.2, pluggy-1.6.0
-rootdir: D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision
+rootdir: <workspace>\leafbot-vision
 configfile: pyproject.toml
 plugins: anyio-4.6.2.post1, cov-7.0.0
 collected 42 items
@@ -81,7 +81,7 @@ collected 42 items
 Smoke test (cpu) passed: 6/6 checks.
 ```
 
-- `leafbot run --config D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision\configs\pipeline\default.yaml --set detector.cnf=0.3` (review-02 carry-forward check) → exit 1 (Typer exit code 2):
+- `leafbot run --config <workspace>\leafbot-vision\configs\pipeline\default.yaml --set detector.cnf=0.3` (review-02 carry-forward check) → exit 1 (Typer exit code 2):
 ```text
 Config error: 1 validation error for PipelineConfig
 cnf
@@ -89,7 +89,7 @@ cnf
     For further information visit https://errors.pydantic.dev/2.11/v/extra_forbidden
 ```
 
-- `docs/RUNNING.md` commands executed end to end (inside `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision`, temporary `runs/` removed afterwards) → all exit 0:
+- `docs/RUNNING.md` commands executed end to end (inside `<workspace>\leafbot-vision`, temporary `runs/` removed afterwards) → all exit 0:
 ```text
 >>> python -c "from pathlib import Path; from leafbot.testing.synth import generate_synthetic_dataset; ds = generate_synthetic_dataset(Path('runs/demo_synth'), seed=42); print(ds.sample_image, ds.val_folder, ds.video_path)"
 runs\demo_synth\images\val\val_0000.jpg runs\demo_synth\images\val runs\demo_synth\sample.mp4
@@ -113,9 +113,9 @@ Processed 10 frame(s) (mode=sync, dropped=0, detector=dummy).
 Resolved config hash: 025eddb30eddd91a48177fbdc7d7b14c0631f054cf502e94394d39ce6bda91b1
 ```
 
-- Zero image/video files check (`git -C D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision ls-files '*.jpg' '*.png' '*.mp4'` and recursive disk scan for `*.jpg,*.jpeg,*.png,*.mp4,*.avi`) → exit 0, empty output (no media files in the repository).
+- Zero image/video files check (`git -C <workspace>\leafbot-vision ls-files '*.jpg' '*.png' '*.mp4'` and recursive disk scan for `*.jpg,*.jpeg,*.png,*.mp4,*.avi`) → exit 0, empty output (no media files in the repository).
 
-- `git -C D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision status --short` → exit 0:
+- `git -C <workspace>\leafbot-vision status --short` → exit 0:
 ```text
 ?? .gitignore
 ?? CLAUDE.md

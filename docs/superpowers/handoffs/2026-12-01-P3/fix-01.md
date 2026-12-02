@@ -2,7 +2,7 @@
 
 > Author: AGY (Implementer)
 > Responds to: `review-01.md` (status: `CHANGES_REQUIRED`, fix round `1 / 3`)
-> Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P3` (branch `phase/P3`, base `5e78bbc`)
+> Worktree: `<workspace>\leafbot-vision-P3` (branch `phase/P3`, base `5e78bbc`)
 > Git state: Uncommitted working tree (no commit, push, tag, or merge; Claude commits after review).
 
 ## 1. Summary
@@ -22,7 +22,7 @@
   1. Added `write_synthetic_manifest(images_dir, manifest_path)` to `leafbot/eval/slices.py` (without touching `leafbot/testing/synth.py`).
   2. Updated `docs/EVALUATION.md` section 4.1 so the synthetic dataset generation command also writes `runs/eval_synth/manifest.csv`, making the subsequent watershed slice evaluation command (`--manifest runs/eval_synth/manifest.csv`) run cleanly end to end and populate `slices` in `runs/eval/c0_watershed/metrics.json`.
   3. Added unit test `test_write_synthetic_manifest_produces_slice_tags` in `tests/unit/test_eval_harness.py`.
-  4. Executed every command in `docs/EVALUATION.md` in a clean temporary directory (`$env:TEMP\leafbot_p3_doc_verify`) with `PYTHONPATH=D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P3` and verified `slices` keys in `runs/eval/c0_watershed/metrics.json`.
+  4. Executed every command in `docs/EVALUATION.md` in a clean temporary directory (`$env:TEMP\leafbot_p3_doc_verify`) with `PYTHONPATH=<workspace>\leafbot-vision-P3` and verified `slices` keys in `runs/eval/c0_watershed/metrics.json`.
 - **Files changed:**
   - `leafbot/eval/slices.py`
   - `docs/EVALUATION.md`
@@ -92,7 +92,7 @@ Targets: **mAP@0.5 >= 0.85**, **FPS >= 10.0** (measured on laptop only).
 
 ## 3. Regression checks
 
-All commands run in `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P3` with `PYTHONPATH=D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P3`:
+All commands run in `<workspace>\leafbot-vision-P3` with `PYTHONPATH=<workspace>\leafbot-vision-P3`:
 
 - `ruff check --no-cache .` → exit 0:
 ```text
@@ -108,7 +108,7 @@ All checks passed!
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.0.2, pluggy-1.6.0
-rootdir: D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P3
+rootdir: <workspace>\leafbot-vision-P3
 configfile: pyproject.toml
 plugins: anyio-4.6.2.post1, cov-7.0.0
 collected 62 items
@@ -143,6 +143,6 @@ Smoke test (cpu) passed: 8/8 checks.
 
 ## 4. Scope confirmation
 
-- Fixed ONLY RV01-001, RV01-002, and RV01-003 inside `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P3`.
+- Fixed ONLY RV01-001, RV01-002, and RV01-003 inside `<workspace>\leafbot-vision-P3`.
 - No edits to `CLAUDE.md`, `pyproject.toml`, `leafbot/core/**`, `leafbot/testing/synth.py`, or any files outside the P3 worktree.
 - No commits, pushes, tags, or merges performed.

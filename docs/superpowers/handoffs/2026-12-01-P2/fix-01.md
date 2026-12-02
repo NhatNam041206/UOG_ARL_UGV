@@ -1,7 +1,7 @@
 # Fix 01: P2 (Review Round 1 of 3)
 
 > Date: 2026-12-01
-> Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P2` (branch `phase/P2`)
+> Worktree: `<workspace>\leafbot-vision-P2` (branch `phase/P2`)
 > Addressing: `review-01.md` (`RV01-001`, `RV01-002`)
 
 ## Fixes Applied
@@ -30,7 +30,7 @@
 
 ## Checks
 
-All checks run from `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P2` with `PYTHONPATH=D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P2`.
+All checks run from `<workspace>\leafbot-vision-P2` with `PYTHONPATH=<workspace>\leafbot-vision-P2`.
 
 - HTTP HEAD check on every URL remaining in `datasets/*.yaml` → exit 0:
 ```text
@@ -79,7 +79,7 @@ rocole                 group=A task=T1+T2 (manual)
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.0.2, pluggy-1.6.0
-rootdir: D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P2
+rootdir: <workspace>\leafbot-vision-P2
 configfile: pyproject.toml
 testpaths: tests
 plugins: anyio-4.6.2.post1, cov-7.0.0

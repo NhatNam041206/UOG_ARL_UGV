@@ -3,18 +3,18 @@
 ## Done
 
 - **Task 1 — WSL2 GPU environment setup**:
-  - Added [scripts/wsl_setup.sh](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/scripts/wsl_setup.sh) (idempotent, re-runnable, zero `sudo`, Python 3.11 venv on WSL ext4 at `~/leafbot-run/.venv`, `ARTIFACT_ROOT=~/leafbot-run/artifacts`, editable install of `leafbot[train,web,dev]`, CUDA 12.8 PyTorch + torchvision wheels, `onnxruntime-gpu==1.26.0`, `~/leafbot-run/env.sh` helper exporting `LD_LIBRARY_PATH` for pip-bundled NVIDIA CUDA 12 / cuDNN 9 `.so` libs, ends with `scripts/check_env.py`).
-  - Added [scripts/constraints_linux.txt](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/scripts/constraints_linux.txt) derived from [constraints.txt](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/constraints.txt) (deviations listed below).
-  - Added [docs/LOCAL_WSL.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/docs/LOCAL_WSL.md), updated [docs/TRAINING.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/docs/TRAINING.md), and added a cross-link in [docs/COLAB.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/docs/COLAB.md).
+  - Added [scripts/wsl_setup.sh](file:///<workspace>/leafbot-vision-wslgpu/scripts/wsl_setup.sh) (idempotent, re-runnable, zero `sudo`, Python 3.11 venv on WSL ext4 at `~/leafbot-run/.venv`, `ARTIFACT_ROOT=~/leafbot-run/artifacts`, editable install of `leafbot[train,web,dev]`, CUDA 12.8 PyTorch + torchvision wheels, `onnxruntime-gpu==1.26.0`, `~/leafbot-run/env.sh` helper exporting `LD_LIBRARY_PATH` for pip-bundled NVIDIA CUDA 12 / cuDNN 9 `.so` libs, ends with `scripts/check_env.py`).
+  - Added [scripts/constraints_linux.txt](file:///<workspace>/leafbot-vision-wslgpu/scripts/constraints_linux.txt) derived from [constraints.txt](file:///<workspace>/leafbot-vision-wslgpu/constraints.txt) (deviations listed below).
+  - Added [docs/LOCAL_WSL.md](file:///<workspace>/leafbot-vision-wslgpu/docs/LOCAL_WSL.md), updated [docs/TRAINING.md](file:///<workspace>/leafbot-vision-wslgpu/docs/TRAINING.md), and added a cross-link in [docs/COLAB.md](file:///<workspace>/leafbot-vision-wslgpu/docs/COLAB.md).
 - **Task 2 — Native Linux data pipeline in WSL**:
-  - Ran `locate_dataset` -> `convert_to_canonical` -> `eda_for_dataset` -> `summarize_eda` -> `prepare_training_data` (`wsl_v1`, seed 42, group split + leakage check) on WSL ext4 reading `/mnt/d/GW_UNIVERSITY/ARL/UGV/colab_datasets` read-only.
+  - Ran `locate_dataset` -> `convert_to_canonical` -> `eda_for_dataset` -> `summarize_eda` -> `prepare_training_data` (`wsl_v1`, seed 42, group split + leakage check) on WSL ext4 reading `<workspace>/colab_datasets` read-only.
   - Closed the PlantDoc Linux filename open item: 183 files with `?`, 44 files with `&`, and 20 case-differing pairs (10 JPG + 10 XML pairs) extracted natively on ext4 with **no** `_name_map.json` and **exact** count parity with Windows.
 - **Task 3 — Drive-free local training driver**:
-  - Added [leafbot/train/local_driver.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/train/local_driver.py) (`LocalTrainConfig`, `run_local_pipeline`, `sync_run_checkpoints_atomically`).
-  - Added `leafbot train local` CLI subcommand in [leafbot/train/cli.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/train/cli.py) and thin wrapper [scripts/run_local.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/scripts/run_local.py).
-  - Added optional `batch`, `workers`, `device`, `heartbeat_interval_s` overrides to `expand_sweep` / `run_queue` in [leafbot/train/queue.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/train/queue.py) (default `None`, preserving Colab behaviour and exact deterministic `run_id`).
-  - Fixed `resolve_device("auto")` in [leafbot/train/ultralytics_train.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/train/ultralytics_train.py) so `configs/train/base.yaml` (`device: auto`) resolves to `"0"` on CUDA or `"cpu"` instead of passing `"auto"` to Ultralytics.
-  - Added fast synthetic unit tests in [tests/unit/test_local_driver.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/tests/unit/test_local_driver.py).
+  - Added [leafbot/train/local_driver.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/train/local_driver.py) (`LocalTrainConfig`, `run_local_pipeline`, `sync_run_checkpoints_atomically`).
+  - Added `leafbot train local` CLI subcommand in [leafbot/train/cli.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/train/cli.py) and thin wrapper [scripts/run_local.py](file:///<workspace>/leafbot-vision-wslgpu/scripts/run_local.py).
+  - Added optional `batch`, `workers`, `device`, `heartbeat_interval_s` overrides to `expand_sweep` / `run_queue` in [leafbot/train/queue.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/train/queue.py) (default `None`, preserving Colab behaviour and exact deterministic `run_id`).
+  - Fixed `resolve_device("auto")` in [leafbot/train/ultralytics_train.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/train/ultralytics_train.py) so `configs/train/base.yaml` (`device: auto`) resolves to `"0"` on CUDA or `"cpu"` instead of passing `"auto"` to Ultralytics.
+  - Added fast synthetic unit tests in [tests/unit/test_local_driver.py](file:///<workspace>/leafbot-vision-wslgpu/tests/unit/test_local_driver.py).
 - **Task 4 — GPU proof (a -> b -> c -> d)**:
   - (a) PyTorch CUDA FP32/FP16 4096×4096 matmul verified on RTX 3050 Ti (`4095.5 MiB` total VRAM; peak VRAM allocated `200.12 MiB` FP32 / `296.12 MiB` FP16).
   - (b) YOLO26n 2-epoch batch probe at `imgsz=640`, `workers=2` on `wsl_v1`: `batch=16` fit on first attempt (`peak_vram_allocated=2390.3 MiB`, `peak_vram_reserved=2568.0 MiB`, `nvidia-smi` peak `3683.0 MiB`).
@@ -43,11 +43,11 @@
 3. Added `onnxruntime-gpu==1.26.0` (replacing CPU `onnxruntime==1.28.0` after editable install). `onnxruntime-gpu>=1.27.0` on PyPI switched to CUDA 13 (`libcublasLt.so.13`, `nvidia-cudnn-cu13`), which fails to load against CUDA 12 libraries and conflicts with PyTorch `cu128`'s `nvidia-cudnn-cu12`; `1.26.0` is the newest PyPI CUDA 12 + cuDNN 9 wheel.
 4. Linux-only transitive runtime packages installed automatically by pip: `nvidia-*-cu12`, `triton==3.5.1`, and `uvloop==0.23.0` (from `uvicorn[standard]`).
 
-Re-running `bash /mnt/d/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/scripts/wsl_setup.sh` completed with exit code `0` (idempotent) and produced:
+Re-running `bash <workspace>/leafbot-vision-wslgpu/scripts/wsl_setup.sh` completed with exit code `0` (idempotent) and produced:
 
 ```text
 === Leafbot Vision Environment Check ===
-Python:         3.11.0rc1 (/home/nhatnam/leafbot-run/.venv/bin/python)
+Python:         3.11.0rc1 (~/leafbot-run/.venv/bin/python)
 Platform:       Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35
 Environment:    Local / Laptop
 PyTorch:        2.9.1+cu128
@@ -56,20 +56,20 @@ GPU [0]:        NVIDIA GeForce RTX 3050 Ti Laptop GPU (VRAM: 4.00 GB / 4095.5 MB
 OpenCV:         4.10.0
 ONNX Runtime:   1.26.0 (providers: TensorrtExecutionProvider, CUDAExecutionProvider, CPUExecutionProvider)
 TensorRT:       not installed
-ARTIFACT_ROOT:  /home/nhatnam/leafbot-run/artifacts (source: cli, reachable: True, status: ok)
+ARTIFACT_ROOT:  ~/leafbot-run/artifacts (source: cli, reachable: True, status: ok)
 ```
 
 ### 2. Data in WSL (`locate` -> `convert` -> `eda` -> `EDA_SUMMARY` -> `prepare_training_data`)
 
-Command: `python ~/leafbot-run/_run_data_wsl.py` (calling `leafbot.data.colab` functions with `UPLOAD_DIR=/mnt/d/GW_UNIVERSITY/ARL/UGV/colab_datasets`, `ARTIFACT_ROOT=~/leafbot-run/artifacts`, `LOCAL_DATA=~/leafbot-run/data_local`, `dataset_version="wsl_v1"`, `seed=42`).
+Command: `python ~/leafbot-run/_run_data_wsl.py` (calling `leafbot.data.colab` functions with `UPLOAD_DIR=<workspace>/colab_datasets`, `ARTIFACT_ROOT=~/leafbot-run/artifacts`, `LOCAL_DATA=~/leafbot-run/data_local`, `dataset_version="wsl_v1"`, `seed=42`).
 
 ```text
 === 1. LOCATE DATASETS ===
-[blackgram] extracted: /home/nhatnam/leafbot-run/artifacts/data/raw/blackgram
-[bracot] extracted: /home/nhatnam/leafbot-run/artifacts/data/raw/bracot
-[plantdoc] extracted: /home/nhatnam/leafbot-run/artifacts/data/raw/plantdoc
-[rocole] extracted: /home/nhatnam/leafbot-run/artifacts/data/raw/rocole
-[soycotton] missing: /mnt/d/GW_UNIVERSITY/ARL/UGV/colab_datasets/soycotton.zip (skipped; this dataset is not used).
+[blackgram] extracted: ~/leafbot-run/artifacts/data/raw/blackgram
+[bracot] extracted: ~/leafbot-run/artifacts/data/raw/bracot
+[plantdoc] extracted: ~/leafbot-run/artifacts/data/raw/plantdoc
+[rocole] extracted: ~/leafbot-run/artifacts/data/raw/rocole
+[soycotton] missing: <workspace>/colab_datasets/soycotton.zip (skipped; this dataset is not used).
 Extracted datasets: ['blackgram', 'bracot', 'plantdoc', 'rocole']
 
 === 1b. PLANTDOC LINUX FILENAME CHECK ===
@@ -113,10 +113,10 @@ Case-differing pairs on ext4: 20 (samples: [['PlantDoc-Object-Detection-Dataset-
   "boxes": 16888,
   "split_images": {"train": 3519, "val": 503, "test": 1006},
   "leakage": "none (assert_no_split_leakage passed)",
-  "remote_export": "/home/nhatnam/leafbot-run/artifacts/data/training/wsl_v1",
-  "local_data_yaml": "/home/nhatnam/leafbot-run/data_local/wsl_v1/yolo/dataset.yaml",
-  "local_coco_val": "/home/nhatnam/leafbot-run/data_local/wsl_v1/coco_val.json",
-  "local_images": "/home/nhatnam/leafbot-run/data_local/wsl_v1/images",
+  "remote_export": "~/leafbot-run/artifacts/data/training/wsl_v1",
+  "local_data_yaml": "~/leafbot-run/data_local/wsl_v1/yolo/dataset.yaml",
+  "local_coco_val": "~/leafbot-run/data_local/wsl_v1/coco_val.json",
+  "local_images": "~/leafbot-run/data_local/wsl_v1/images",
   "seed": 42
 }
 ```
@@ -182,7 +182,7 @@ Launched `leafbot train run` in a child subprocess on `wsl_v1` (`epochs=2`, `img
     "batch": 16,
     "status": "done",
     "skipped": false,
-    "run_dir": "/home/nhatnam/leafbot-run/proof_4c_artifacts/runs/train/yolo26n_cf0400ddc68a"
+    "run_dir": "~/leafbot-run/proof_4c_artifacts/runs/train/yolo26n_cf0400ddc68a"
   },
   "results_csv_epochs": [1, 2],
   "results_csv_row_count": 2,
@@ -196,7 +196,7 @@ Ultralytics resume log confirmed `1 epochs completed in 0.045 hours` (only epoch
 Command:
 ```bash
 leafbot train local \
-  --sweep /mnt/d/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/configs/sweeps/s0_first_run.yaml \
+  --sweep <workspace>/leafbot-vision-wslgpu/configs/sweeps/s0_first_run.yaml \
   --artifact-root ~/leafbot-run/artifacts \
   --local-data-root ~/leafbot-run/data_local \
   --dataset-version wsl_v1 \
@@ -207,7 +207,7 @@ leafbot train local \
 - Start / end (UTC): `08:25:42` -> `08:57:12` (**1890 s / 31m 30s wall clock** end to end including val eval, calibration, ONNX export, registration, leaderboard, and checkpoint mirror).
 - Training timing: `1746.06 s` Ultralytics (`116.40 s/epoch` from `results.csv`), `1879.843 s` trainer total (`2.0448 min/epoch` = `122.69 s/epoch` including per-epoch atomic checkpoint sync).
 - `status.json`: `status="done"`, `epoch=15/15`, `best_val_map50=0.83309` (Ultralytics val epoch 15: `mAP50=0.83309`, `mAP50-95=0.61309`, `P=0.81414`, `R=0.73062`).
-- P3 pycocotools evaluation (`val` ONLY — locked `test` split untouched; `/home/nhatnam/leafbot-run/artifacts/runs/eval/val_yolo26n_5b73a3739f12/metrics.json`):
+- P3 pycocotools evaluation (`val` ONLY — locked `test` split untouched; `~/leafbot-run/artifacts/runs/eval/val_yolo26n_5b73a3739f12/metrics.json`):
 
 ```json
 {
@@ -246,7 +246,7 @@ leafbot train local \
 **`leafbot export onnx` (opset 17, 20 synthetic images):**
 ```json
 {
-  "onnx_path": "/home/nhatnam/leafbot-run/artifacts/runs/train/yolo26n_5b73a3739f12/export/model_s0.onnx",
+  "onnx_path": "~/leafbot-run/artifacts/runs/train/yolo26n_5b73a3739f12/export/model_s0.onnx",
   "onnx_sha256": "be53d10b8dbd3f0e19b3e0e948f21ed379faf20e3db901d182282135bbca42d8",
   "opset": 17,
   "imgsz": 640,
@@ -292,7 +292,7 @@ leafbot train local \
 
 ### 8. Tests, lint, and smoke checks
 
-**Windows (worktree `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-wslgpu`):**
+**Windows (worktree `<workspace>\leafbot-vision-wslgpu`):**
 - `python -m ruff check .` -> `All checks passed!`
 - `python -m ruff format --check .` -> `206 files already formatted`
 - `python -m pytest -p no:cacheprovider tests -W ignore` -> `405 passed, 2 deselected in 312.35s (0:05:12)`
@@ -302,7 +302,7 @@ leafbot train local \
 - Result: **`29 failed, 376 passed, 2 deselected in 196.43s (0:03:16)`**
 - All new local-driver tests (`tests/unit/test_local_driver.py`), all POSIX `?` filename extraction tests, all data/EDA/split/orientation tests, all training queue/state/sync/kill-resume tests, and all web API tests **passed**.
 - Exact breakdown of the 29 Linux/GPU-environment failures (none caused by phase edits; all in out-of-scope files):
-  1. **19 failures in `tests/unit/test_freeze_final.py`**: Windows git worktree `.git` file contains `gitdir: D:/GW_UNIVERSITY/...`, so Linux `git rev-parse HEAD` exits `128` (`FreezeRefused`).
+  1. **19 failures in `tests/unit/test_freeze_final.py`**: Windows git worktree `.git` file contains `gitdir: D:/<workspace-root>/...`, so Linux `git rev-parse HEAD` exits `128` (`FreezeRefused`).
   2. **8 failures assuming a CPU-only machine without CUDA/TensorRT**:
      - `tests/e2e/test_smoke.py::test_smoke_cpu_passes`, `tests/unit/test_cli.py::test_cli_smoke_cpu`, `tests/unit/test_train_smoke_levels.py::test_colab_smoke_...`: hit `leafbot/testing/smoke.py:837` (`assert p7_results[0].backend == "onnxruntime-cpu" # CUDA is not present on this machine`), which fails because WSL has `CUDAExecutionProvider`.
      - `tests/unit/test_p7_detectors_and_chain.py` (5 tests): assert `CPUExecutionProvider`-only selection, assert `CUDAExecutionProvider` raises `BackendUnavailable`, assert TRT falls back to `onnxruntime-cpu`, assert `tensorrt` is not installed (BLOCKED), and assert `importlib.metadata.version("onnxruntime")` is non-null (null when `onnxruntime-gpu` replaces `onnxruntime`).
@@ -313,17 +313,17 @@ leafbot train local \
 
 ## Results
 
-All weights, datasets, and run artifacts live outside the repo on WSL ext4 under `/home/nhatnam/leafbot-run/`:
-- Prepared dataset (`wsl_v1`): `/home/nhatnam/leafbot-run/artifacts/data/training/wsl_v1` (staged copy at `/home/nhatnam/leafbot-run/data_local/wsl_v1`; `SHA256SUMS` written; `train=3519`, `val=503`, `test=1006` locked).
-- EDA summary: `/home/nhatnam/leafbot-run/artifacts/data/eda/EDA_SUMMARY.md`.
-- S0 training run (`yolo26n_5b73a3739f12`, `run.json`, `status.json`, `results.csv`, `checkpoints/`, `calibration/calibrator.json`, `export/model.onnx`): `/home/nhatnam/leafbot-run/artifacts/runs/train/yolo26n_5b73a3739f12` (atomic mirror at `/home/nhatnam/leafbot-run/ckpt_mirror/yolo26n_5b73a3739f12`).
-- S0 `val`-only COCO evaluation (`metrics.json`, `run.json`, `detections.json`, `pr_curve.png`, `failures/`): `/home/nhatnam/leafbot-run/artifacts/runs/eval/val_yolo26n_5b73a3739f12`.
-- Model registry: `/home/nhatnam/leafbot-run/artifacts/registry/models.yaml` (entry `yolo26n_n_640_5b73a3739f12`: `val map_50=0.803439`, `map_50_95=0.589632`, `ece_before=0.041716 -> ece_after=0.038742`, `reject_target_met=true`).
-- Leaderboard: `/home/nhatnam/leafbot-run/artifacts/reports/leaderboard.md`.
-- ONNX export run record: `/home/nhatnam/leafbot-run/artifacts/runs/eval/export_s0_onnx/run.json`.
+All weights, datasets, and run artifacts live outside the repo on WSL ext4 under `~/leafbot-run/`:
+- Prepared dataset (`wsl_v1`): `~/leafbot-run/artifacts/data/training/wsl_v1` (staged copy at `~/leafbot-run/data_local/wsl_v1`; `SHA256SUMS` written; `train=3519`, `val=503`, `test=1006` locked).
+- EDA summary: `~/leafbot-run/artifacts/data/eda/EDA_SUMMARY.md`.
+- S0 training run (`yolo26n_5b73a3739f12`, `run.json`, `status.json`, `results.csv`, `checkpoints/`, `calibration/calibrator.json`, `export/model.onnx`): `~/leafbot-run/artifacts/runs/train/yolo26n_5b73a3739f12` (atomic mirror at `~/leafbot-run/ckpt_mirror/yolo26n_5b73a3739f12`).
+- S0 `val`-only COCO evaluation (`metrics.json`, `run.json`, `detections.json`, `pr_curve.png`, `failures/`): `~/leafbot-run/artifacts/runs/eval/val_yolo26n_5b73a3739f12`.
+- Model registry: `~/leafbot-run/artifacts/registry/models.yaml` (entry `yolo26n_n_640_5b73a3739f12`: `val map_50=0.803439`, `map_50_95=0.589632`, `ece_before=0.041716 -> ece_after=0.038742`, `reject_target_met=true`).
+- Leaderboard: `~/leafbot-run/artifacts/reports/leaderboard.md`.
+- ONNX export run record: `~/leafbot-run/artifacts/runs/eval/export_s0_onnx/run.json`.
 - Latency benchmarks (`bench.json` + `run.json`):
-  - ONNX CUDA (`1.26.0`): `/home/nhatnam/leafbot-run/artifacts/runs/eval/bench_onnx_cuda_200` (`60.19 FPS`, `p50=15.78 ms`, `p95=22.99 ms`).
-  - TensorRT FP32 (`11.5.0.63`): `/home/nhatnam/leafbot-run/artifacts/runs/eval/bench_trt_fp32_200` (`65.70 FPS`, `p50=14.42 ms`, `p95=22.72 ms`).
+  - ONNX CUDA (`1.26.0`): `~/leafbot-run/artifacts/runs/eval/bench_onnx_cuda_200` (`60.19 FPS`, `p50=15.78 ms`, `p95=22.99 ms`).
+  - TensorRT FP32 (`11.5.0.63`): `~/leafbot-run/artifacts/runs/eval/bench_trt_fp32_200` (`65.70 FPS`, `p50=14.42 ms`, `p95=22.72 ms`).
 
 ---
 
@@ -337,7 +337,7 @@ All weights, datasets, and run artifacts live outside the repo on WSL ext4 under
 
 ## Open issues / questions for the boss
 
-1. `soycotton.zip` was not present in `D:\GW_UNIVERSITY\ARL\UGV\colab_datasets`, so `wsl_v1` contains the 4 available public datasets (`blackgram`, `bracot`, `plantdoc`, `rocole`).
+1. `soycotton.zip` was not present in `<workspace>\colab_datasets`, so `wsl_v1` contains the 4 available public datasets (`blackgram`, `bracot`, `plantdoc`, `rocole`).
 2. `EDA_SUMMARY.md` flags >2× scale mismatches between `rocole` (243.3 px @ 640×480-eq) and `blackgram` (90.5 px, 2.69×) / `plantdoc` (111.5 px, 2.18×); S0 trained at native scales without `--scale-to-median-leaf-px` (pending local robot camera captures per `docs/DATA.md` §10).
 3. Ready to proceed to full S1 (`configs/sweeps/s1_models_tier1.yaml`, 50 epochs) locally in WSL2 (`~100 min` per YOLO26n run at `batch=16`) once approved.
 

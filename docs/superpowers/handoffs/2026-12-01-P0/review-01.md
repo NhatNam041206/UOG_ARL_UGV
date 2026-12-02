@@ -1,6 +1,6 @@
 # Review 01: P0 (2026-12-01)
 
-Reviewer: Claude. Subject: `report.md` and the working tree of `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision` (no commits exist). AGY's report is not evidence; everything below was re-run by Claude.
+Reviewer: Claude. Subject: `report.md` and the working tree of `<workspace>\leafbot-vision` (no commits exist). AGY's report is not evidence; everything below was re-run by Claude.
 
 ## 1. Conclusion
 

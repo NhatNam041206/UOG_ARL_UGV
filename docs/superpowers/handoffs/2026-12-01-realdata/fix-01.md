@@ -1,6 +1,6 @@
 # Fix round 1: realdata (RV01-001, RV01-002, RV01-003)
 
-Worktree `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-realdata`, branch `phase/realdata`. Only RV01-001 to RV01-003 were fixed. Nothing committed, pushed, tagged or merged. `colab_datasets\` was only read.
+Worktree `<workspace>\leafbot-vision-realdata`, branch `phase/realdata`. Only RV01-001 to RV01-003 were fixed. Nothing committed, pushed, tagged or merged. `colab_datasets\` was only read.
 
 Decision applied: review option (a). Labels are never changed. The training copy is written in the frame the labels use.
 
@@ -173,7 +173,7 @@ smoke exit=0
 
 Real-data integration test (variable set, foreground):
 ```
-LEAFBOT_REAL_DATA_ZIPS="D:/GW_UNIVERSITY/ARL/UGV/colab_datasets" pytest tests/e2e/test_real_data_zips.py -v
+LEAFBOT_REAL_DATA_ZIPS="<workspace>/colab_datasets" pytest tests/e2e/test_real_data_zips.py -v
 tests/e2e/test_real_data_zips.py::test_real_archives_convert_with_expected_counts PASSED [100%]
 1 passed in 141.89s (0:02:21)
 ```

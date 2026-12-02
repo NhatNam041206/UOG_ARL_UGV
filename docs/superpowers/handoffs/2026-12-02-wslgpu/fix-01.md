@@ -1,6 +1,6 @@
 # Fix Round 1: 2026-12-02-wslgpu
 
-Addresses [review-01.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/docs/superpowers/handoffs/2026-12-02-wslgpu/review-01.md) (RV01-001, RV01-002, RV01-003).
+Addresses [review-01.md](file:///<workspace>/leafbot-vision-wslgpu/docs/superpowers/handoffs/2026-12-02-wslgpu/review-01.md) (RV01-001, RV01-002, RV01-003).
 
 ## Issue dispositions
 
@@ -15,10 +15,10 @@ Addresses [review-01.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/
   ```
   - `blackgram`, `bracot`, and `rocole` have zero basename or relative-path collisions.
   - `plantdoc` had 16 pairs with identical basenames across `TEST/` and `TRAIN/` (`0.jpg`, `0000.jpg`, `1421_0.jpeg?itok=FMtmgePj.jpg`, `2013Corn_GrayLeafSpot_0815_0003.JPG.jpg`, `2015070295153021.jpg`, `5816740026_d42ef24413_Phytophthora-Infestans.jpg`, `IMG_42231.jpg`, `backus-056-potato-blight.jpg`, `blueberry-leaves-normal-above-and-iron-deficient-below-bgahf8.jpg`, `corn-gray-leaf-spot-f4.jpg`, `early-blight-septoria-ls-fig-3.jpg`, `earlyblightpotato.jpg`, `image.jpg`, `irish-blight-symptoms-on-potato-leaves-atmf8b.jpg`, `tomato_V8.jpg`, `tylcv-seminar-1-638.jpg`) plus 1 duplicate `TRAIN/Early-blight.jpg` where one record is already excluded as `ambiguous`.
-- **Code fix ([leafbot/data/colab.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/data/colab.py)):**
+- **Code fix ([leafbot/data/colab.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/data/colab.py)):**
   - Added `_unique_training_filename(dataset, rel_file_name, max_bytes=240)` preserving the immediate parent/split folder plus a deterministic 8-char SHA-256 of the full POSIX relative path (`<dataset>__<parent>_<hash>__<basename>`, bounded to 240 bytes for ext4 `NAME_MAX`).
   - Added hard-fail collision checks in `prepare_training_data` raising `ValueError` immediately if any two records map to the same output filename **or** the same YOLO `.txt` label stem.
-- **Unit tests ([tests/unit/test_local_driver.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/tests/unit/test_local_driver.py)):**
+- **Unit tests ([tests/unit/test_local_driver.py](file:///<workspace>/leafbot-vision-wslgpu/tests/unit/test_local_driver.py)):**
   - `test_prepare_training_data_preserves_same_named_images_in_different_folders`: verifies two `0.jpg` files in `TRAIN/` (`220x376`) and `TEST/` (`480x360`) remain distinct on disk with matching pixel dimensions and `coco_images == distinct_file_names == yolo_images == yolo_labels`.
   - `test_prepare_training_data_fails_hard_on_duplicate_filename`: verifies two non-ambiguous records mapping to the same filename fail hard with `ValueError("Duplicate training filename")`.
 - **Rebuilt dataset `wsl_v2` verification (artifact root & local stage):**
@@ -46,18 +46,18 @@ Addresses [review-01.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/
 
 ### RV01-002 — `FIXED` (MINOR: report 4(a) Done summary accuracy)
 
-- Updated [report.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/docs/superpowers/handoffs/2026-12-02-wslgpu/report.md#L19) so the Done bullet for 4(a) explicitly distinguishes total VRAM (`4095.5 MiB`) from peak VRAM allocated (`200.12 MiB` FP32 / `296.12 MiB` FP16).
+- Updated [report.md](file:///<workspace>/leafbot-vision-wslgpu/docs/superpowers/handoffs/2026-12-02-wslgpu/report.md#L19) so the Done bullet for 4(a) explicitly distinguishes total VRAM (`4095.5 MiB`) from peak VRAM allocated (`200.12 MiB` FP32 / `296.12 MiB` FP16).
 
 ### RV01-003 — `FIXED` (approved scope extension: TRT 11 FP16, bound ORT naming, GPU dist version fallbacks, host-independent tests)
 
-- **(a) TensorRT 11 FP16 support ([leafbot/export/trt_build.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/export/trt_build.py)):**
+- **(a) TensorRT 11 FP16 support ([leafbot/export/trt_build.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/export/trt_build.py)):**
   - Guarded `getattr(builder, "platform_has_fast_fp16", True)`.
   - TensorRT 11.5 removed both `Builder.platform_has_fast_fp16` **and** weak-typing `BuilderFlag.FP16` (enforcing strong typing). When `hasattr(trt.BuilderFlag, "FP16")` is `False` and `fp16=True`, `build_fp16_engine` converts the ONNX graph to strongly-typed FP16 with FP32 I/O preserved via `onnxruntime.transformers.float16.convert_float_to_float16(..., keep_io_types=True)` into a temp file and builds with `NetworkDefinitionCreationFlag.STRONGLY_TYPED` (`fp16_mode: "strongly_typed_fp16_onnx"`). TensorRT 10 continues to use `BuilderFlag.FP16` (`fp16_mode: "builder_flag_fp16"`).
-  - Unit test: `test_trt_build_fp16_supports_trt10_and_trt11_builders` in [tests/unit/test_p7_detectors_and_chain.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/tests/unit/test_p7_detectors_and_chain.py).
-- **(b) Bound ORT session provider naming ([leafbot/detectors/onnx_det.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/detectors/onnx_det.py)):**
+  - Unit test: `test_trt_build_fp16_supports_trt10_and_trt11_builders` in [tests/unit/test_p7_detectors_and_chain.py](file:///<workspace>/leafbot-vision-wslgpu/tests/unit/test_p7_detectors_and_chain.py).
+- **(b) Bound ORT session provider naming ([leafbot/detectors/onnx_det.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/detectors/onnx_det.py)):**
   - `OnnxDetector.load` now sets `self._providers` and `self.name` from `self._session.get_providers()` (actually bound providers), not the requested list, so silent CPU fallbacks are reported honestly as `onnxruntime-cpu`.
   - Unit test: `test_onnx_detector_names_from_bound_session_provider`.
-- **(c) GPU distribution version fallbacks ([leafbot/runtime/backends.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/runtime/backends.py), [leafbot/export/trt_build.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/export/trt_build.py), [leafbot/eval/run_record.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/eval/run_record.py)):**
+- **(c) GPU distribution version fallbacks ([leafbot/runtime/backends.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/runtime/backends.py), [leafbot/export/trt_build.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/export/trt_build.py), [leafbot/eval/run_record.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/eval/run_record.py)):**
   - `ort_version()` falls back `onnxruntime` -> `onnxruntime-gpu` -> `onnxruntime.__version__`.
   - `tensorrt_status()` falls back `tensorrt` -> `tensorrt-cu12` -> `tensorrt-cu13` -> bindings -> `tensorrt.__version__`.
   - `engine_version_info()` uses `tensorrt_status()[1]`; `collect_library_versions()` uses `ort_version()` when `"onnxruntime"` metadata is missing.
@@ -75,14 +75,14 @@ Addresses [review-01.md](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/
       "gpu_name": "NVIDIA GeForce RTX 3050 Ti Laptop GPU"
     }
     ```
-- **(d) Host-independent CPU/GPU assertions ([leafbot/testing/smoke.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/testing/smoke.py), [leafbot/runtime/realtime_bench.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/leafbot/runtime/realtime_bench.py), [tests/unit/test_p7_detectors_and_chain.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/tests/unit/test_p7_detectors_and_chain.py), [tests/unit/test_p7_runtime.py](file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-wslgpu/tests/unit/test_p7_runtime.py)):**
+- **(d) Host-independent CPU/GPU assertions ([leafbot/testing/smoke.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/testing/smoke.py), [leafbot/runtime/realtime_bench.py](file:///<workspace>/leafbot-vision-wslgpu/leafbot/runtime/realtime_bench.py), [tests/unit/test_p7_detectors_and_chain.py](file:///<workspace>/leafbot-vision-wslgpu/tests/unit/test_p7_detectors_and_chain.py), [tests/unit/test_p7_runtime.py](file:///<workspace>/leafbot-vision-wslgpu/tests/unit/test_p7_runtime.py)):**
   - Pinned `"providers": ["CPUExecutionProvider"]` in CPU-specific tests (`smoke.py` when `level == "cpu"`, `test_onnx_detector_runs_on_cpu_with_contract_and_determinism`, `test_realtime_benchmark_paced_reports_consistent_numbers`), added CUDA-conditional tests (`test_onnx_detector_auto_selects_cuda_when_bound_else_cpu`, `smoke.py` `level == "colab"`), updated `test_onnx_detector_explicit_unavailable_provider_fails` to use `["NonExistentExecutionProvider"]`, mocked `sys.modules["tensorrt"] = None` in `test_tensorrt_build_is_blocked_here_with_a_clear_reason`, and added `pipeline.detector.warmup(1)` before paced capture in `benchmark_realtime`.
 
 ---
 
 ## S0 rerun on `wsl_v2` (val ONLY; test split locked)
 
-Run folder: `/home/nhatnam/leafbot-run/artifacts/runs/train/yolo26n_1b96e018f069` (`model_id: yolo26n_n_640_1b96e018f069`), val eval folder: `/home/nhatnam/leafbot-run/artifacts/runs/eval/val_yolo26n_1b96e018f069`, atomic mirror: `/home/nhatnam/leafbot-run/ckpt_mirror/yolo26n_1b96e018f069`.
+Run folder: `~/leafbot-run/artifacts/runs/train/yolo26n_1b96e018f069` (`model_id: yolo26n_n_640_1b96e018f069`), val eval folder: `~/leafbot-run/artifacts/runs/eval/val_yolo26n_1b96e018f069`, atomic mirror: `~/leafbot-run/ckpt_mirror/yolo26n_1b96e018f069`.
 
 | Metric | `wsl_v1` (`yolo26n_5b73a3739f12`) | `wsl_v2` (`yolo26n_1b96e018f069`) | Delta |
 |---|---:|---:|---:|
@@ -121,10 +121,10 @@ Run folder: `/home/nhatnam/leafbot-run/artifacts/runs/train/yolo26n_1b96e018f069
   }
   ```
 - **200-frame 640×480 `leafbot eval bench` (`--frames 200 --warmup 50`):**
-  - **TensorRT 11.5 FP16** (`/home/nhatnam/leafbot-run/artifacts/runs/eval/bench_trt_fp16_v2_200`):
+  - **TensorRT 11.5 FP16** (`~/leafbot-run/artifacts/runs/eval/bench_trt_fp16_v2_200`):
     `Bench done (tensorrt): FPS=61.84, p50=15.60 ms, p95=22.60 ms, gpu_present=True, dropped=0`
     (`mean_ms=16.171`, `detector p50=10.2984 ms`, `detector p95=16.9476 ms`, `peak_vram_mb=4.85`, `gpu_temp_c=70.0`).
-  - **ONNX Runtime CUDA (`1.26.0`)** (`/home/nhatnam/leafbot-run/artifacts/runs/eval/bench_onnx_cuda_v2_200`):
+  - **ONNX Runtime CUDA (`1.26.0`)** (`~/leafbot-run/artifacts/runs/eval/bench_onnx_cuda_v2_200`):
     `Bench done (onnxruntime-cuda): FPS=45.64, p50=20.44 ms, p95=33.41 ms, gpu_present=True, dropped=0`
     (`mean_ms=21.9095`, `detector p50=15.7472 ms`, `detector p95=26.3107 ms`, `gpu_temp_c=73.0`; measured immediately post-training while GPU was warm at 73 °C).
 
@@ -132,7 +132,7 @@ Run folder: `/home/nhatnam/leafbot-run/artifacts/runs/train/yolo26n_1b96e018f069
 
 ## Verification checks
 
-### Windows (`D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-wslgpu`)
+### Windows (`<workspace>\leafbot-vision-wslgpu`)
 - `python -m ruff check .` -> `All checks passed!`
 - `python -m ruff format --check .` -> `206 files already formatted`
 - `python -m pytest -p no:cacheprovider tests -W ignore` -> `411 passed, 2 deselected in 494.11s (0:08:14)`

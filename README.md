@@ -115,6 +115,21 @@ leafbot smoke --level cpu
 
 ---
 
+## Try the Shipped Model
+
+One trained model and a few sample images are included so a reviewer can run the detector without any training or dataset download:
+
+- `models/yolo11n_wsl_v2/`: YOLO11n (Ultralytics, AGPL-3.0), 640 px, 50 epochs, trained on the combined `wsl_v2` data (PlantDoc, RoCoLe, BRACOT, black gram; single class `leaf`). Validation split only: mAP@0.5 0.816, mAP@0.5:0.95 0.598 (503 images, CPU evaluation). The locked test split has not been opened. See [models/README.md](models/README.md).
+- `samples/`: six resized validation-split photos with their dataset attribution, see [samples/README.md](samples/README.md).
+
+```bash
+python -m leafbot.cli run -c configs/pipeline/sample_onnx_cpu.yaml -s folder:samples -o out_samples
+```
+
+This runs the ONNX model on the CPU and writes `results.jsonl` (leaves per image, confidences, accept/reject) and an overlay video to `out_samples/`. The offline web UI (`python -m leafbot.cli web`, see [docs/DEMO.md](docs/DEMO.md)) serves the same model once it is registered in an artifact root.
+
+---
+
 ## Current Status and Limitations
 
 - **Training in progress:** Local WSL2 GPU sweeps **S1** (nano models) and **S2** (input sizes) are actively running. The first completed 50-epoch model (`yolo11n_n_640_e6f040a326b7`, val-only `mAP@0.5 = 0.8158` on `wsl_v2`) is registered and demoed in the web UI on CPU-only ONNX Runtime while training continues.

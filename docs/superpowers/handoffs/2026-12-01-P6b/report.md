@@ -1,6 +1,6 @@
 # Handoff: P6b (core follow-ups)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P6b`, branch `phase/P6b`, base `main` c9cdf0f. Nothing committed, pushed, tagged, or merged. Changes are uncommitted in the working tree (the run record's `git_sha` therefore shows `-dirty`).
+Worktree: `<workspace>\leafbot-vision-P6b`, branch `phase/P6b`, base `main` c9cdf0f. Nothing committed, pushed, tagged, or merged. Changes are uncommitted in the working tree (the run record's `git_sha` therefore shows `-dirty`).
 
 Scope, as approved by the boss: `leafbot/core/pipeline.py` for items 1 and 2 only.
 

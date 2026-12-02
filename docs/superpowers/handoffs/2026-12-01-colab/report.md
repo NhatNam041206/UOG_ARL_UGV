@@ -1,6 +1,6 @@
 # Handoff: colab (Colab bundle: code zip, upload-and-run notebook with EDA per dataset)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-colab`, branch `phase/colab`, base `main` b2c3d7e.
+Worktree: `<workspace>\leafbot-vision-colab`, branch `phase/colab`, base `main` b2c3d7e.
 **Nothing committed, pushed, tagged, or merged.** Claude commits and builds the final bundle from the commit.
 
 Important for the review: `scripts/make_colab_bundle.py` builds only from committed `HEAD`. Because nothing is

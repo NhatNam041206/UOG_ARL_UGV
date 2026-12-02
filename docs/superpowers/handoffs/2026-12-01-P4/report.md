@@ -1,6 +1,6 @@
 # Handoff: 2026-12-01-P4
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4` (branch `phase/P4`, base commit `17e6002`).
+Worktree: `<workspace>\leafbot-vision-P4` (branch `phase/P4`, base commit `17e6002`).
 Environment: Windows 11, Python 3.11.0, CPU-only (`torch 2.9.1+cpu`, `ultralytics 8.4.162`, `onnx 1.22.0`, `onnxruntime 1.28.0`, `pycocotools 2.0.11`, `ruff 0.15.5`, `pytest 9.0.2`). No GPU, Google Colab, Google Drive, real datasets, `rfdetr`, or `mmdet` packages are available in this local environment.
 
 ---
@@ -32,7 +32,7 @@ Environment: Windows 11, Python 3.11.0, CPU-only (`torch 2.9.1+cpu`, `ultralytic
 
 Command:
 ```powershell
-cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; ruff check --no-cache .; ruff format --check --no-cache .
+cd <workspace>\leafbot-vision-P4; ruff check --no-cache .; ruff format --check --no-cache .
 ```
 
 Output:
@@ -45,14 +45,14 @@ All checks passed!
 
 Command:
 ```powershell
-$env:PYTHONPATH = "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4"; cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; python -m pytest tests -v
+$env:PYTHONPATH = "<workspace>\leafbot-vision-P4"; cd <workspace>\leafbot-vision-P4; python -m pytest tests -v
 ```
 
 Output:
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.0.2, pluggy-1.6.0
-rootdir: D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4
+rootdir: <workspace>\leafbot-vision-P4
 configfile: pyproject.toml
 plugins: anyio-4.6.2.post1, cov-7.0.0
 collected 106 items
@@ -85,14 +85,14 @@ tests\unit\test_train_state_and_sync.py ......                           [100%]
 
 Command:
 ```powershell
-$env:PYTHONPATH = "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4"; cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; python -m pytest tests/unit/test_train_kill_resume_real.py -v --log-cli-level=INFO
+$env:PYTHONPATH = "<workspace>\leafbot-vision-P4"; cd <workspace>\leafbot-vision-P4; python -m pytest tests/unit/test_train_kill_resume_real.py -v --log-cli-level=INFO
 ```
 
 Output:
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.0.2, pluggy-1.6.0
-rootdir: D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4
+rootdir: <workspace>\leafbot-vision-P4
 configfile: pyproject.toml
 plugins: anyio-4.6.2.post1, cov-7.0.0
 collected 1 item
@@ -100,7 +100,7 @@ collected 1 item
 tests/unit/test_train_kill_resume_real.py::test_real_cpu_kill_and_resume_and_corrupted_last_fallback 
 -------------------------------- live log call --------------------------------
 INFO     leafbot.train.ultralytics_train:ultralytics_train.py:200 Resuming run 'yolo26n_358a42479393' from last.pt (after epoch 1 -> target 2).
-WARNING  leafbot.train.checkpoint_sync:checkpoint_sync.py:174 Corrupted checkpoint detected at C:\Users\DELL\AppData\Local\Temp\pytest-of-DELL\pytest-121\test_real_cpu_kill_and_resume_0\drive_artifacts\runs\train\yolo26n_63e824b0ca0b\checkpoints\last.pt for run 'yolo26n_63e824b0ca0b'; scanning epoch snapshots.
+WARNING  leafbot.train.checkpoint_sync:checkpoint_sync.py:174 Corrupted checkpoint detected at <home>\AppData\Local\Temp\pytest-of-<user>\pytest-121\test_real_cpu_kill_and_resume_0\drive_artifacts\runs\train\yolo26n_63e824b0ca0b\checkpoints\last.pt for run 'yolo26n_63e824b0ca0b'; scanning epoch snapshots.
 WARNING  leafbot.train.checkpoint_sync:checkpoint_sync.py:182 Falling back to snapshot epoch_001.pt (epoch 1) for run 'yolo26n_63e824b0ca0b'.
 PASSED                                                                   [100%]
 
@@ -111,15 +111,15 @@ PASSED                                                                   [100%]
 
 Command:
 ```powershell
-$env:PYTHONPATH = "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4"; cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; python -m leafbot.cli smoke --level cpu
+$env:PYTHONPATH = "<workspace>\leafbot-vision-P4"; cd <workspace>\leafbot-vision-P4; python -m leafbot.cli smoke --level cpu
 ```
 
 Output (training progress truncated; final summary verbatim):
 ```text
-Resuming training C:\Users\DELL\AppData\Local\Temp\leafbot_train_yolo26n_5d0a307f1979_bzm7h6e4\project\yolo26n_5d0a307f1979\weights\last.pt from epoch 2 to 2 total epochs
+Resuming training <home>\AppData\Local\Temp\leafbot_train_yolo26n_5d0a307f1979_bzm7h6e4\project\yolo26n_5d0a307f1979\weights\last.pt from epoch 2 to 2 total epochs
 ...
 ONNX: starting export with onnx 1.22.0 opset 17...
-ONNX: export success  1.6s, saved as 'C:\Users\DELL\AppData\Local\Temp\leafbot_smoke_zw0ckml1\drive_artifacts\runs\train\yolo26n_5d0a307f1979\checkpoints\best.onnx' (9.1 MB)
+ONNX: export success  1.6s, saved as '<home>\AppData\Local\Temp\leafbot_smoke_zw0ckml1\drive_artifacts\runs\train\yolo26n_5d0a307f1979\checkpoints\best.onnx' (9.1 MB)
 ...
 [PASS] synth_dataset: train=8, val=4, neg=3, video=sample.mp4
 [PASS] pipeline_image: frames=1, detections=2, schema=1
@@ -139,7 +139,7 @@ Smoke test (cpu) passed: 11/11 checks.
 
 Command:
 ```powershell
-$env:PYTHONPATH = "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4"; cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; python -m leafbot.cli train --help; python -m leafbot.cli models --help; python -m leafbot.cli train status --sweep configs/sweeps/s1_models_tier1.yaml --dataset-version combined_v1 --artifact-root $env:TEMP\leafbot_doc_check
+$env:PYTHONPATH = "<workspace>\leafbot-vision-P4"; cd <workspace>\leafbot-vision-P4; python -m leafbot.cli train --help; python -m leafbot.cli models --help; python -m leafbot.cli train status --sweep configs/sweeps/s1_models_tier1.yaml --dataset-version combined_v1 --artifact-root $env:TEMP\leafbot_doc_check
 ```
 
 Output:
@@ -157,8 +157,8 @@ yolo26n-seg_928d5d5960c3     pending      0/50       -            -
 
 Command:
 ```powershell
-git -C D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4 status -s
-git -C D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4 ls-files '*.jpg' '*.png' '*.mp4' '*.pt' '*.onnx'
+git -C <workspace>\leafbot-vision-P4 status -s
+git -C <workspace>\leafbot-vision-P4 ls-files '*.jpg' '*.png' '*.mp4' '*.pt' '*.onnx'
 ```
 
 Output:

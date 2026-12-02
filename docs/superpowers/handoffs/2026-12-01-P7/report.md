@@ -1,6 +1,6 @@
 # Handoff: P7 (export and edge runtime)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P7`, branch `phase/P7`, base `main` c9cdf0f.
+Worktree: `<workspace>\leafbot-vision-P7`, branch `phase/P7`, base `main` c9cdf0f.
 Nothing committed, pushed, tagged or merged.
 
 ## Done

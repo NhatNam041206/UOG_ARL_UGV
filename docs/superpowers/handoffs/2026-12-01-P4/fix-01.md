@@ -1,6 +1,6 @@
 # Fix Round 01: P4 (2026-12-01)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4` (branch `phase/P4`, base `17e6002`).
+Worktree: `<workspace>\leafbot-vision-P4` (branch `phase/P4`, base `17e6002`).
 Addresses `review-01.md` (fix round 1 of 3; only RV01-001). No commit, push, tag, or merge; `CLAUDE.md` and `pyproject.toml` untouched.
 
 ---
@@ -30,7 +30,7 @@ Addresses `review-01.md` (fix round 1 of 3; only RV01-001). No commit, push, tag
 
 Command:
 ```powershell
-cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; ruff check --no-cache .; ruff format --check --no-cache .
+cd <workspace>\leafbot-vision-P4; ruff check --no-cache .; ruff format --check --no-cache .
 ```
 
 Output:
@@ -43,14 +43,14 @@ All checks passed!
 
 Command:
 ```powershell
-$env:PYTHONPATH = "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4"; cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; python -m pytest tests/unit/test_train_smoke_levels.py -v
+$env:PYTHONPATH = "<workspace>\leafbot-vision-P4"; cd <workspace>\leafbot-vision-P4; python -m pytest tests/unit/test_train_smoke_levels.py -v
 ```
 
 Output:
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.0.2, pluggy-1.6.0
-rootdir: D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4
+rootdir: <workspace>\leafbot-vision-P4
 configfile: pyproject.toml
 plugins: anyio-4.6.2.post1, cov-7.0.0
 collected 3 items
@@ -64,14 +64,14 @@ tests\unit\test_train_smoke_levels.py ...                                [100%]
 
 Command:
 ```powershell
-$env:PYTHONPATH = "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4"; cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; python -m pytest tests -v
+$env:PYTHONPATH = "<workspace>\leafbot-vision-P4"; cd <workspace>\leafbot-vision-P4; python -m pytest tests -v
 ```
 
 Output:
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.0.2, pluggy-1.6.0
-rootdir: D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4
+rootdir: <workspace>\leafbot-vision-P4
 configfile: pyproject.toml
 plugins: anyio-4.6.2.post1, cov-7.0.0
 collected 109 items
@@ -105,7 +105,7 @@ tests\unit\test_train_state_and_sync.py ......                           [ 100%]
 
 Command:
 ```powershell
-$env:PYTHONPATH = "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4"; cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; python -m leafbot.cli smoke --level cpu
+$env:PYTHONPATH = "<workspace>\leafbot-vision-P4"; cd <workspace>\leafbot-vision-P4; python -m leafbot.cli smoke --level cpu
 ```
 
 Output (summary lines verbatim):
@@ -126,7 +126,7 @@ Smoke test (cpu) passed: 11/11 checks.
 
 Command:
 ```powershell
-$env:PYTHONPATH = "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4"; cd D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P4; python -m leafbot.cli smoke --level colab
+$env:PYTHONPATH = "<workspace>\leafbot-vision-P4"; cd <workspace>\leafbot-vision-P4; python -m leafbot.cli smoke --level colab
 ```
 
 Output (exit code 1):

@@ -1,6 +1,6 @@
 # Handoff: P9 (freeze, final-test harness, handover; synthetic-data parts)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P9`, branch `phase/P9`, base `main` (P6b merge, HEAD 984a1b2). Nothing committed, pushed, tagged, or merged. All changes are uncommitted.
+Worktree: `<workspace>\leafbot-vision-P9`, branch `phase/P9`, base `main` (P6b merge, HEAD 984a1b2). Nothing committed, pushed, tagged, or merged. All changes are uncommitted.
 
 **Phase status: PARTIAL, by design.** Everything that can be built and tested with synthetic data is done and green. The real final test (P9.2), the real freeze and its approval (P9.1), the field run (P9.3), and a reproduction of the real final result are **BLOCKED**. They are listed in section "BLOCKED" below. Nothing blocked has been faked or approximated.
 

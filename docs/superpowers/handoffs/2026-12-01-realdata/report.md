@@ -1,6 +1,6 @@
 # Handoff: realdata (dataset converters and Colab glue on the real archives)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-realdata`, branch `phase/realdata`, base `main` 6a507f8.
+Worktree: `<workspace>\leafbot-vision-realdata`, branch `phase/realdata`, base `main` 6a507f8.
 **Nothing committed, pushed, tagged, or merged.** The working tree holds the changes listed below.
 `colab_datasets\` was only read (zips, `SHA256SUMS`, `README_DATASETS.txt`); its files are unchanged.
 
@@ -45,7 +45,7 @@ SKIPPED [1] tests\unit\test_real_layouts.py:348: POSIX allows '?' in file names
 - The skip is the POSIX-only `?` test you asked for. It does not run on Windows. It is listed here, not hidden.
 - The deselected test is the real-data test (no variable set).
 
-`LEAFBOT_REAL_DATA_ZIPS="D:/GW_UNIVERSITY/ARL/UGV/colab_datasets" python -m pytest -p no:cacheprovider tests/e2e/test_real_data_zips.py -W ignore -o addopts="" -v`:
+`LEAFBOT_REAL_DATA_ZIPS="<workspace>/colab_datasets" python -m pytest -p no:cacheprovider tests/e2e/test_real_data_zips.py -W ignore -o addopts="" -v`:
 ```
 tests/e2e/test_real_data_zips.py::test_real_archives_convert_with_expected_counts PASSED [100%]
 1 passed in 124.33s (0:02:04)

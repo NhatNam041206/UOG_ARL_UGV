@@ -54,3 +54,11 @@ Thumbs.db
 
 # Colab upload bundle output (scripts/make_colab_bundle.py)
 /dist/
+
+# Shipped model and sample images (the only data files kept in git)
+!/models/
+!/models/**
+!/samples/
+!/samples/**
+
+.ipynb_checkpoints/

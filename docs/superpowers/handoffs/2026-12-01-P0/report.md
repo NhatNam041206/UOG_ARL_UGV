@@ -1,14 +1,14 @@
 # Handoff: P0
 
 > Date: 2026-12-01
-> Repository: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision`
+> Repository: `<workspace>\leafbot-vision`
 > Implementer: AGY
 > Git state: Uncommitted working tree (no commits, pushes, tags, or merges; awaiting boss approval).
 
 ## Done
 
 - **P0.1 Repo skeleton:**
-  - Created the full target repository layout under `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision`:
+  - Created the full target repository layout under `<workspace>\leafbot-vision`:
     - `pyproject.toml`: package `leafbot`, Python `>=3.11`, core dependencies, extras `[train]`, `[web]`, `[trt]`, `[mmdet]`, `[dev]`, Typer CLI entry point `leafbot = "leafbot.cli:app"`, `ruff` config (`target-version = "py311"`, `line-length = 100`), and `pytest` config.
     - `.gitignore`: ignores `data/`, `weights/`, `runs/`, `recordings/`, `reports/`, model/media binaries (`*.pt`, `*.pth`, `*.onnx`, `*.engine`, `*.trt`, `*.mp4`, `*.avi`, `*.jpg`, `*.png` except `docs/**/*.png`), build/cache directories, and `.env*`.
     - `README.md`: project overview, P0 status, and 5-minute quick start guide.
@@ -27,9 +27,9 @@
 
 ## Checks
 
-- `pip install -e "D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision[train,web]"` → exit 0:
+- `pip install -e "<workspace>\leafbot-vision[train,web]"` → exit 0:
 ```text
-Obtaining file:///D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision
+Obtaining file:///<workspace>/leafbot-vision
   Installing build dependencies: started
   Installing build dependencies: finished with status 'done'
   Checking if build backend supports build_editable: started
@@ -49,17 +49,17 @@ Successfully installed fastapi-0.165.0 leafbot-0.1.0 opentelemetry-api-1.45.2 py
 ```
 *(Note: pip emitted a pre-existing environment warning for `opentelemetry-sdk 1.40.0` / `opentelemetry-semantic-conventions 0.61b0` in the shared system Python, unrelated to `leafbot`.)*
 
-- `ruff check --no-cache D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision` → exit 0:
+- `ruff check --no-cache <workspace>\leafbot-vision` → exit 0:
 ```text
 All checks passed!
 ```
 
-- `pytest -o cache_dir=C:\Users\DELL\AppData\Local\Temp\leafbot_pytest_cache D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision\tests -v` → exit 0:
+- `pytest -o cache_dir=<home>\AppData\Local\Temp\leafbot_pytest_cache <workspace>\leafbot-vision\tests -v` → exit 0:
 ```text
 ============================= test session starts =============================
 platform win32 -- Python 3.11.0, pytest-9.0.2, pluggy-1.6.0
-cachedir: C:\Users\DELL\AppData\Local\Temp\leafbot_pytest_cache
-rootdir: D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision
+cachedir: <home>\AppData\Local\Temp\leafbot_pytest_cache
+rootdir: <workspace>\leafbot-vision
 configfile: pyproject.toml
 plugins: anyio-4.6.2.post1, cov-7.0.0
 collected 10 items
@@ -76,10 +76,10 @@ collected 10 items
 Imported 95 leafbot modules cleanly.
 ```
 
-- `python D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision\scripts\check_env.py` (laptop output) → exit 0:
+- `python <workspace>\leafbot-vision\scripts\check_env.py` (laptop output) → exit 0:
 ```text
 === Leafbot Vision Environment Check ===
-Python:         3.11.0 (C:\Users\DELL\AppData\Local\Programs\Python\Python311\python.exe)
+Python:         3.11.0 (<home>\AppData\Local\Programs\Python\Python311\python.exe)
 Platform:       Windows-10-10.0.26300-SP0
 Environment:    Local / Laptop
 PyTorch:        2.9.1+cpu
@@ -117,19 +117,19 @@ ARTIFACT_ROOT:  <unset> (source: unset, reachable: False, status: ARTIFACT_ROOT 
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- `leafbot run --config D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision\configs\pipeline\default.yaml` → exit 0:
+- `leafbot run --config <workspace>\leafbot-vision\configs\pipeline\default.yaml` → exit 0:
 ```text
 Resolved config hash: 594bab985faf3f68d21cfe96ecb3339c52ea9ee71985cc1330344a1ff4efac8b
 Pipeline execution is stubbed in P0 and will be implemented in phase P1.
 ```
 
-- `leafbot run --config D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision\configs\pipeline\default.yaml --set detector.conf=0.25` → exit 0:
+- `leafbot run --config <workspace>\leafbot-vision\configs\pipeline\default.yaml --set detector.conf=0.25` → exit 0:
 ```text
 Resolved config hash: eab29ee68ccee6bd2b715d841affa9cdfc80611fd13fb8bde84eff84b3fba2c1
 Pipeline execution is stubbed in P0 and will be implemented in phase P1.
 ```
 
-- `git -C D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision status --short` → exit 0:
+- `git -C <workspace>\leafbot-vision status --short` → exit 0:
 ```text
 ?? .gitignore
 ?? CLAUDE.md

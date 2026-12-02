@@ -1,6 +1,6 @@
 # Handoff: P9b (follow-ups found by the P9 clean-clone run)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-P9b`, branch `phase/P9b`, base `main` = e855cd8. **Nothing committed, pushed, tagged, or merged.** All changes are uncommitted, so the proof below is in two stages (A: committed `main` HEAD; B: committed HEAD plus this phase's files overlaid).
+Worktree: `<workspace>\leafbot-vision-P9b`, branch `phase/P9b`, base `main` = e855cd8. **Nothing committed, pushed, tagged, or merged.** All changes are uncommitted, so the proof below is in two stages (A: committed `main` HEAD; B: committed HEAD plus this phase's files overlaid).
 
 ## Done
 
@@ -57,7 +57,7 @@ Environment for both stages: a fresh venv (`python -m venv`, outside any checkou
 
 ### Stage A: `git clone` of main HEAD (e855cd8), committed code only
 
-- Clone: `git clone D:/GW_UNIVERSITY/ARL/UGV/leafbot-vision-P9b`; HEAD `e855cd8 docs: update current phase line (P9b)`; `git status` clean. The clone was read from the worktree's repository because it has the same object store and the same commit as `main`. The main repo directory was not touched.
+- Clone: `git clone <workspace>/leafbot-vision-P9b`; HEAD `e855cd8 docs: update current phase line (P9b)`; `git status` clean. The clone was read from the worktree's repository because it has the same object store and the same commit as `main`. The main repo directory was not touched.
 - Install: `pip install -e ".[train,web,dev]" -c constraints_for_stageA.txt`, exit 0. The constraints file was copied **from the worktree into a scratch folder outside the clone**, because `constraints.txt` is not committed yet. The clone stayed clean.
 - Versions in the venv: numpy 1.26.4, opencv-python 4.10.0.82, torch 2.9.1, ultralytics 8.4.162, onnxruntime 1.28.0, ruff 0.15.5, pytest 9.0.2, pydantic 2.11.4 (match the constraints). 79 packages including the editable `leafbot`.
 - `ruff check .`: All checks passed, exit 0. `ruff format --check .`: 182 files already formatted, exit 0.

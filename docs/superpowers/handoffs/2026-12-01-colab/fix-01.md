@@ -1,6 +1,6 @@
 # Fix 01: response to review-01 (colab)
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-colab`, branch `phase/colab`. Nothing committed, pushed, tagged, or merged.
+Worktree: `<workspace>\leafbot-vision-colab`, branch `phase/colab`. Nothing committed, pushed, tagged, or merged.
 Scope: RV01-001, RV01-002, RV01-003 only, as requested. No other change. The global Python install was not touched
 (per the instruction, the install was restored by the reviewer; no install ran outside a venv).
 

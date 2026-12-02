@@ -1,0 +1,30 @@
+# Run the shipped YOLO11n model (models/yolo11n_wsl_v2) on the sample images, CPU only.
+# python -m leafbot.cli run -c configs/pipeline/sample_onnx_cpu.yaml -s folder:samples -o out_samples
+source:
+  type: folder
+  path: samples
+preprocess:
+  method: none
+roi:
+  type: full
+detector:
+  type: onnx
+  weights: models/yolo11n_wsl_v2/model.onnx
+  imgsz: 640
+  conf: 0.25
+  license: AGPL-3.0
+  providers: [CPUExecutionProvider]
+postprocess:
+  min_box_px: 24
+  nms_iou: 0.6
+tracker:
+  type: bytetrack
+  enabled: false
+confidence:
+  calibrator: models/yolo11n_wsl_v2/calibrator.json
+  accept_threshold: 0.55
+sinks:
+  - type: jsonl
+    path: out_samples
+  - type: overlay
+mode: sync

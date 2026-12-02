@@ -1,6 +1,6 @@
 # Fix 02: SHA256SUMS and README_COLAB.txt written with LF line endings
 
-Worktree: `D:\GW_UNIVERSITY\ARL\UGV\leafbot-vision-colab`, branch `phase/colab` (base commit 58a47a2).
+Worktree: `<workspace>\leafbot-vision-colab`, branch `phase/colab` (base commit 58a47a2).
 Scope: only the bundle script's two text writes, and the test for them. Nothing committed, pushed, tagged, or merged.
 
 ## Change

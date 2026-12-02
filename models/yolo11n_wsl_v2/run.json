@@ -1,0 +1,36 @@
+{
+  "run_kind": "train",
+  "timestamp_utc": "2026-12-02T16:30:17.439890+00:00",
+  "git_sha": "unknown",
+  "config_hash": "3cce50de5897181828fd58c6bf744dc8457a3a8a9a4115d5521ed399052f4be6",
+  "weights_hash": "yolo11n.pt",
+  "dataset_version": "wsl_v2",
+  "hardware": {
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+    "processor": "x86_64",
+    "cpu_count": 8,
+    "gpu_present": true,
+    "gpu_name": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+    "vram_gb": 4.0,
+    "cuda_version": "12.8"
+  },
+  "library_versions": {
+    "python": "3.11.0rc1",
+    "leafbot": "0.1.0",
+    "numpy": "1.26.4",
+    "opencv-python": "4.10.0.82",
+    "pydantic": "2.11.4",
+    "pycocotools": "2.0.11",
+    "torch": "2.9.1+cu128",
+    "torchvision": "0.24.1+cu128",
+    "ultralytics": "8.4.162",
+    "onnxruntime": "1.26.0"
+  },
+  "run_id": "yolo11n_e6f040a326b7",
+  "family": "ultralytics",
+  "model": "yolo11n",
+  "size": "n",
+  "imgsz": 640,
+  "epochs": 50,
+  "seed": 42
+}
