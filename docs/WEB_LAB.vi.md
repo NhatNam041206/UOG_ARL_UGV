@@ -15,6 +15,7 @@ Dùng đúng môi trường `.venv` Python 3.11 (xem `docs/WEBCAM_TEST_WINDOWS.v
 # Chạy máy chủ Web Lab (chỉ nghe trên localhost, CPU-only):
 $env:LEAFBOT_WEB_CPU_ONLY = "1"
 $env:LEAFBOT_MODELS_DIR = "models"
+# BẮT BUỘC: thư mục cục bộ cho dữ liệu Lab (không trỏ vào Drive)
 $env:ARTIFACT_ROOT = "artifacts"
 .\.venv\Scripts\python.exe -m leafbot.cli web --host 127.0.0.1 --port 8765
 ```

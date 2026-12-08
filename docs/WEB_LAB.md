@@ -24,7 +24,7 @@ Open PowerShell in the repository folder and run:
 # Optional: point to a folder containing local OpenVINO/ONNX models (default: .\models)
 $env:LEAFBOT_WEB_CPU_ONLY = "1"
 $env:LEAFBOT_MODELS_DIR = "models"
-# Optional: set an artifact root containing registry/models.yaml (default: .\artifacts)
+# REQUIRED: local folder for Lab data (clips, profiles); created if missing. Do not point it at Drive.
 $env:ARTIFACT_ROOT = "artifacts"
 
 .\.venv\Scripts\python.exe -m leafbot.cli web --host 127.0.0.1 --port 8765
