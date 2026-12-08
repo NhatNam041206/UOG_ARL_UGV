@@ -1,0 +1,38 @@
+name: deepweeds
+group: C
+task: negatives
+format: classification
+license: CC BY 4.0 (images); Apache-2.0 (code)
+version: "2019"
+homepage: https://github.com/AlexOlsen/DeepWeeds
+files:
+  - filename: images.zip
+    url: https://drive.usercontent.google.com/download?id=1xnK3B6K6KekDI55vwJ0vnc2IGoDga9cj&export=download&confirm=t
+    url_status: verified
+    sha256: 0961f63c01b997bfab1559ad09e99c0e8130617fd96a8b92fdc09940e01b0ce8
+    extract: false
+  - filename: labels.csv
+    url: https://raw.githubusercontent.com/AlexOlsen/DeepWeeds/master/labels/labels.csv
+    url_status: verified
+    sha256: 6fb95b89fd9d384f94e185a5cab6c5da7c987649399c90618ecc60acfb0112eb
+    extract: false
+  - filename: LICENSE
+    url: https://raw.githubusercontent.com/AlexOlsen/DeepWeeds/master/LICENSE
+    url_status: verified
+    sha256: b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1
+    extract: false
+manual_download: false
+manual_instructions: >-
+  Direct official Google Drive archive from AlexOlsen/DeepWeeds (images.zip, 491,516,047 bytes) plus labels.csv.
+  Zenodo mirror https://zenodo.org/records/7939060 returns HTTP 403 to scripted requests.
+expected_images: 17509
+expected_annotations: 17509
+expected_zip_bytes: 491516047
+count_status: verified
+notes: >-
+  In-situ rangeland non-coffee weed and background flora imagery (Australia; Olsen et al. 2019). Verified
+  2026-12-05: 17,509 valid JPGs (uniform 256x256, EXIF 1 on all 17,509, 0 corrupt), 0 exact byte dups,
+  112 pHash near-dups (0.64% at h<=6, max cluster 2). 9 classes: Negative 9,106, Chinee apple 1,125,
+  Siam weed 1,074, Lantana 1,064, Prickly acacia 1,062, Parkinsonia 1,031, Parthenium 1,022, Snake weed 1,016,
+  Rubber vine 1,009. Filenames encode 60 distinct YYYYMMDD capture dates for leakage-safe group splits.
+  Primary in-field negative ('other') dataset for Stage 2 coffee-vs-other classification.

@@ -1,0 +1,25 @@
+name: cocoa_swolset
+group: C
+task: negatives
+format: classification
+license: CC BY 4.0
+version: "2"
+homepage: https://data.mendeley.com/datasets/hvwth9dsfd/2
+files: []
+manual_download: true
+manual_instructions: >-
+  Open https://data.mendeley.com/datasets/hvwth9dsfd/2 (DOI 10.17632/hvwth9dsfd.2) in a browser,
+  navigate into the `Leaves/` subfolder only (Young/{Healthy,Diseased} and Adult/{Healthy,Diseased}),
+  and download JPG/JPEG files only (skip `Stems/`, `Pods/`, and 4.24 GB of raw `.dng` files). Place under
+  <datasets_v2>\cocoa_swolset\. (The full un-filtered v2 archive is 7.73 GB across
+  2,094 files and Mendeley's unauthenticated public API does not expose nested folder names for folder_id UUIDs.)
+expected_images: null
+expected_annotations: null
+expected_zip_bytes: null
+count_status: report
+notes: >-
+  CocoaSwolSet field Theobroma cacao imagery (Deep Farm / Deep Cacao, ESATIC & INP-HB, Cote d'Ivoire;
+  CC BY 4.0). Mendeley API metadata verified 2026-12-05: 2,094 total files (7,731,089,732 bytes = 7.73 GB)
+  comprising 1,556 JPG (2.99 GB), 164 DNG RAW (4.24 GB), 230 HEIC, 142 JPEG, and 2 PNG across 8 nested
+  folder_id UUIDs (4 Leaves subfolders + 2 Stems + 2 Pods). Held as manual Leaves/-only OOD 'other' look-alike
+  acquisition for the boss to avoid downloading 4.24 GB of DNG RAWs and non-leaf Stems/Pods.

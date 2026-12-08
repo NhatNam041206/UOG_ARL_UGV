@@ -1,0 +1,11 @@
+# Review 01: D design + acceptance criteria
+
+Status: CHANGES_REQUIRED (fix round 1 of 3). Architecture, level validation, async scheduling, VRAM budget, leakage rules, queue guards and the I1-I5 plan are accepted.
+
+Checked by Claude: the design keeps L1 on the v1 path with schema 1 (AC-L1-04, AC-E2E-03); prerequisites and orphan stages are rejected at config validation, as the approved pipeline requires; every R2 count quoted matches datasets_v2.md after its fix-01 (rust 684 / arabica 1,202 not used in a threshold); thresholds are marked PROPOSED with a source or `to measure`.
+
+- RV01-001 MAJOR (L2 background shortcut): in the L2 training set the coffee positives are dominated by plain-background lab images (bracol white paper 1,627, coleaf white lightbox 973 = 2,600 of ~5,040) while every `other` source is a field background (deepweeds, plantdoc, blackgram). A classifier can learn "plain background = coffee". The OOD set citrus_lemon is also white-background, so the test would partly measure the background too. Fix in the design (section 6.2 L2 and section 5): train and run L2 on leaf crops with the background removed or randomised (use the leaf polygons/masks we have: rocole, bracot, bracol seg; for crops without masks use a fixed-colour fill or paste on random field backgrounds), balance positives so field coffee (rocole + bracot) is at least half, and report results per source. Add an acceptance row: coffee recall and other FPR on a background-swapped copy of the L2 val set within 0.05 of the original, and per-source recall >= 0.85.
+- RV01-002 MINOR (threshold status): the boss delegated the process to Claude; Claude fixes the thresholds now. Change `PROPOSED` to `FIXED 2026-12-05 (Claude, delegated)` and add a rule at the top: in-domain, resource, regression, leakage and web rows are release gates; cross-domain rows are measured and reported pass/fail but a miss does not block release, it must be reported verbatim with the number; AC-NM rows wait for boss data. Keep all values as written except RV01-003.
+- RV01-003 MINOR (AC-L1-02): add a second condition so INT8 cannot hide a loss behind a better architecture: the INT8 model's val mAP@0.5 must be within 0.015 of the same weights in FP32 at the same imgsz (matches the NNCF max_drop in 6.2).
+
+Write fix-01.md here, then send the callback with round=fix-01.

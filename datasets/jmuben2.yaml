@@ -1,0 +1,36 @@
+name: jmuben2
+group: D
+task: T2
+format: classification
+license: CC BY 4.0
+version: "1"
+homepage: https://data.mendeley.com/datasets/tgv3zb82nd/1
+files:
+  - filename: Healthy-20210326T083815Z-001.zip
+    url: null
+    url_status: verified
+    sha256: e3d2e315106f143533e8ebb9dde4b06dbca7b8164dfa4e5918fda70165b7fbca
+    extract: false
+  - filename: Miner-20210326T082341Z-001.zip
+    url: null
+    url_status: verified
+    sha256: c55d7a0c0e5b5d3e5a172ab8b1123accc192fa1ed1192c689fcd14956e3cfe54
+    extract: false
+manual_download: true
+manual_instructions: >-
+  Fetch per-file signed download_url entries via Mendeley public API
+  https://data.mendeley.com/public-api/datasets/tgv3zb82nd/files?folder_id=root&version=1
+  (Accept: application/vnd.mendeley-public-dataset.1+json) or download the 2 zips from
+  https://data.mendeley.com/datasets/tgv3zb82nd/1 (DOI 10.17632/tgv3zb82nd.1) and verify SHA-256.
+expected_images: 35961
+expected_annotations: 35961
+expected_zip_bytes: 1291694151
+count_status: verified
+notes: >-
+  JMuBEN2 companion to JMuBEN (Coffea arabica field ROI-cropped patches; 2 classes: Healthy 18,983 valid +
+  1 corrupt JPEG Healthy/2 (691).jpg, Miner 16,978 valid; total 35,961 valid). Mostly 128x128 (34,353/35,961)
+  with mixed EXIF orientations (1:8,040, 3:3,796, 6:8,042, 8:16,083). CRITICAL AUDIT FINDING (2026-12-05):
+  extreme pre-duplication — 34,260/35,961 (95.27%) are exact byte-identical copies (Healthy has 18,984 files
+  from only 63 unique SHA-256 blobs = 99.67% exact duplicates!). After D4 rotation/flip-invariant pHash
+  clustering (h<=6), ONLY 326 unique leaves remain (Healthy 12, Miner 314; max cluster 720). Never train
+  without D4 deduplication; Healthy class is too tiny (12 unique leaves) to rely on alone.

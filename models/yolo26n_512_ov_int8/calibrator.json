@@ -1,0 +1,13 @@
+{
+  "method": "temperature",
+  "temperature": 0.787475,
+  "meta": {
+    "split": "val",
+    "num_samples": 2979,
+    "ece_before": 0.046481,
+    "ece_after": 0.031352,
+    "max_error_rate": 0.05,
+    "reject_target_met": true,
+    "selected_threshold": 0.845023
+  }
+}

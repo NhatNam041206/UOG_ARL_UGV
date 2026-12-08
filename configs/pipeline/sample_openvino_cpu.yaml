@@ -1,0 +1,20 @@
+# Test the fast OpenVINO INT8 detector on the sample images (no camera needed).
+source: {type: folder, path: samples}
+preprocess: {method: none}
+roi: {type: full}
+detector:
+  type: openvino
+  weights: models/yolo26n_512_ov_int8/model.xml
+  imgsz: 512
+  conf: 0.25
+  iou: 0.65
+  device: CPU
+  num_threads: 6
+  performance_hint: LATENCY
+  precision: int8
+  license: AGPL-3.0
+postprocess: {min_box_px: 24, nms_iou: 0.6}
+tracker: {type: bytetrack, enabled: false}
+confidence: {calibrator: models/yolo26n_512_ov_int8/calibrator.json, accept_threshold: 0.55}
+sinks: [{type: jsonl, path: out_samples}, {type: overlay}]
+mode: sync

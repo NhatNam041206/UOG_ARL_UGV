@@ -1,0 +1,41 @@
+name: jmuben
+group: D
+task: T2
+format: classification
+license: CC BY 4.0
+version: "1"
+homepage: https://data.mendeley.com/datasets/t2r6rszp5c/1
+files:
+  - filename: Cerscospora-20210326T085017Z-001.zip
+    url: null
+    url_status: verified
+    sha256: 434e85d292243cc5c5a85d90d50786bf790fcee92e4be8d16c0910f82e907b21
+    extract: false
+  - filename: Leaf rust-20210326T083416Z-001.zip
+    url: null
+    url_status: verified
+    sha256: 0fd03c69e0fac77142c594e41b58dabbccba005a414d5f1954913264b4ecc8af
+    extract: false
+  - filename: Phoma-20210326T082051Z-001.zip
+    url: null
+    url_status: verified
+    sha256: be3b15c6e2010fb7ed5f97e0f03379a18829991915a2abb7eb39db82172d368e
+    extract: false
+manual_download: true
+manual_instructions: >-
+  Fetch per-file signed download_url entries via Mendeley public API
+  https://data.mendeley.com/public-api/datasets/t2r6rszp5c/files?folder_id=root&version=1
+  (Accept: application/vnd.mendeley-public-dataset.1+json) or download the 3 zips from
+  https://data.mendeley.com/datasets/t2r6rszp5c/1 (DOI 10.17632/t2r6rszp5c.1) and verify SHA-256.
+expected_images: 22588
+expected_annotations: 22588
+expected_zip_bytes: 549107532
+count_status: verified
+notes: >-
+  JMuBEN Coffea arabica field ROI-cropped leaf disease patches (Kirinyaga County, Kenya; 3 classes:
+  Cerscospora [sic] 7,681, Leaf rust 8,336, Phoma 6,571; total 22,588 valid, 0 corrupt). Mostly 128x128
+  (21,243/22,588) with mixed EXIF orientations (1:7,709, 3:3,564, 6:7,739, 8:3,576). CRITICAL AUDIT FINDING
+  (2026-12-05): heavily pre-duplicated and pre-augmented — 20,533/22,588 (90.90%) are exact byte-for-byte
+  SHA-256 duplicates, leaving only 2,055 unique files, 1,798 plain pHash groups (h<=6, 92.04% dup rate),
+  and ONLY 678 unique D4 rotation/flip-invariant pHash leaves (Cerscospora 78, Leaf rust 423, Phoma 177).
+  MUST deduplicate with D4-invariant pHash before any train/val split.

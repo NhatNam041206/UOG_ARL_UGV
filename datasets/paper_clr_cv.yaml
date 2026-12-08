@@ -1,0 +1,33 @@
+name: paper_clr_cv
+group: B
+task: T2
+format: png_masks
+license: CC BY 4.0 (masks/annotations); MIT (code)
+version: "2026-hf-main"
+homepage: https://huggingface.co/MaryPazRB/Paper_CLR_CV
+files:
+  - filename: severity_final.csv
+    url: https://huggingface.co/MaryPazRB/Paper_CLR_CV/resolve/main/03_analysis/severity_final.csv
+    url_status: verified
+    sha256: 23b638ca530e4a27d0b22a8a647c553c99e506d699fe446cbab56c949cbb4350
+    extract: false
+manual_download: true
+manual_instructions: >-
+  Download data/mask files only (skip 01_models/03_trained_models/ weights) from
+  https://huggingface.co/MaryPazRB/Paper_CLR_CV: 02_binary_images/base_image/* (100 PNGs),
+  02_binary_images/golden_standard/* (100 binary masks), 03_analysis/*, and README.md
+  (total 208 files, 68,326,990 bytes; full per-file SHA256SUMS recorded in datasets_v2/paper_clr_cv/SHA256SUMS).
+  The larger 606-mask training sets are hosted on Roboflow Universe (require account login):
+  https://universe.roboflow.com/clr-zky50/clr_sam and https://universe.roboflow.com/clr-zky50/dl506.
+expected_images: 100
+expected_annotations: 100
+expected_zip_bytes: 68326990
+count_status: verified
+notes: >-
+  Field coffee leaf rust (Hemileia vastatrix) severity evaluation benchmark (UFV / EPAMIG, Brazil;
+  Romero Benavides, Del Ponte, Moura). Verified 2026-12-05: 100 valid cropped field leaf PNGs
+  (W 179-1902 median 533, H 220-2409 median 1044; EXIF 1 on all 100; 0 corrupt; 2 near-dups = 2.0%),
+  100/100 shape-matched binary golden_standard rust masks (values {0, 255} on 95, {0} healthy on 5),
+  and severity_final.csv with exact gold-standard severity % (min 0.0%, median 6.7%, max 43.37%;
+  unified 0-5 grades: 0:5, 1:30, 2:27, 3:24, 4:14, 5:0) across 3 field sets (set_12:33, set_15:33, set_16:34).
+  Primary cross-domain FIELD holdout test set for L4b rust lesion segmentation and severity CCC.

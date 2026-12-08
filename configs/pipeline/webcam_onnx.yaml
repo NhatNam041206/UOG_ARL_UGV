@@ -1,0 +1,10 @@
+# Live webcam test with the older ONNX detector. Press Ctrl+C in the terminal to stop.
+source: {type: camera, device: 0, width: 640, height: 480}
+preprocess: {method: none}
+roi: {type: full}
+detector: {type: onnx, weights: models/yolo11n_wsl_v2/model.onnx, imgsz: 640, conf: 0.25, license: AGPL-3.0, providers: [CPUExecutionProvider]}
+postprocess: {min_box_px: 24, nms_iou: 0.6}
+tracker: {type: bytetrack, enabled: true}
+confidence: {calibrator: models/yolo11n_wsl_v2/calibrator.json, accept_threshold: 0.55}
+sinks: [{type: overlay, show: true}]
+mode: realtime

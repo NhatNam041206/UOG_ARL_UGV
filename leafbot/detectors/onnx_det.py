@@ -76,15 +76,35 @@ def nms_numpy(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float) -> np
     return np.asarray(keep, dtype=np.int64)
 
 
-def yolo_scores_and_boxes(raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Split a raw Ultralytics head output `(1, 4 + nc, N)` into xyxy boxes and max class score.
+def is_end2end_yolo_output(raw: np.ndarray) -> bool:
+    """Return True if `raw` matches NMS-free end-to-end YOLO output `(1, M, 6)` / `(M, 6)`."""
+    arr = np.asarray(raw)
+    if arr.ndim == 3 and arr.shape[0] == 1:
+        arr = arr[0]
+    return arr.ndim == 2 and arr.shape[1] == 6 and arr.shape[0] != 6
 
-    Boxes are `(N, 4)` in model-input pixels; scores are `(N,)` in [0, 1] (sigmoid outputs).
+
+def yolo_scores_and_boxes(raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Split a raw Ultralytics head output into xyxy boxes and max class score.
+
+    Supports both:
+    - Standard head `(1, 4 + nc, N)` (`[cx, cy, w, h, cls_scores...]`).
+    - NMS-free end-to-end head `(1, M, 6)` (`[x1, y1, x2, y2, score, class_id]`).
+
+    Boxes are `(N, 4)` in model-input pixels; scores are `(N,)` in [0, 1].
     """
     arr = np.asarray(raw, dtype=np.float32)
     if arr.ndim == 3:
         arr = arr[0]
-    if arr.ndim != 2 or arr.shape[0] < 5:
+    if arr.ndim != 2:
+        raise ValueError(
+            f"Unexpected raw YOLO output shape {raw.shape}; expected (1, 4+nc, N) or (1, M, 6)."
+        )
+    if arr.shape[1] == 6 and arr.shape[0] != 6:
+        boxes = arr[:, :4]
+        scores = arr[:, 4]
+        return boxes, scores
+    if arr.shape[0] < 5:
         raise ValueError(f"Unexpected raw YOLO output shape {raw.shape}; expected (1, 4+nc, N).")
     cx, cy, bw, bh = arr[0], arr[1], arr[2], arr[3]
     boxes = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1)
@@ -103,17 +123,27 @@ def decode_yolo_output(
     iou: float,
     max_det: int,
 ) -> list[tuple[tuple[float, float, float, float], float]]:
-    """Decode raw output to `((x1, y1, x2, y2), score)` in original image pixels, after NMS."""
+    """Decode raw output to `((x1, y1, x2, y2), score)` in original image pixels.
+
+    Standard `(1, 4+nc, N)` heads undergo greedy NMS; NMS-free `(1, M, 6)` heads skip NMS.
+    """
+    end2end = is_end2end_yolo_output(raw)
     boxes, scores = yolo_scores_and_boxes(raw)
     keep_conf = np.nonzero(scores >= conf)[0]
     if keep_conf.size == 0:
         return []
-    if keep_conf.size > MAX_CANDIDATES:
-        order = np.argsort(-scores[keep_conf], kind="stable")[:MAX_CANDIDATES]
-        keep_conf = keep_conf[order]
-    cand_boxes = boxes[keep_conf]
-    cand_scores = scores[keep_conf]
-    kept = nms_numpy(cand_boxes, cand_scores, iou)[:max_det]
+    if end2end:
+        order = np.argsort(-scores[keep_conf], kind="stable")[:max_det]
+        cand_boxes = boxes[keep_conf[order]]
+        cand_scores = scores[keep_conf[order]]
+        kept = np.arange(cand_boxes.shape[0], dtype=np.int64)
+    else:
+        if keep_conf.size > MAX_CANDIDATES:
+            order = np.argsort(-scores[keep_conf], kind="stable")[:MAX_CANDIDATES]
+            keep_conf = keep_conf[order]
+        cand_boxes = boxes[keep_conf]
+        cand_scores = scores[keep_conf]
+        kept = nms_numpy(cand_boxes, cand_scores, iou)[:max_det]
 
     h, w = orig_hw
     out: list[tuple[tuple[float, float, float, float], float]] = []
@@ -139,7 +169,11 @@ class OnnxDetectorConfig(StrictConfig):
     iou: float = Field(default=0.7, ge=0.0, le=1.0)
     max_det: int = Field(default=300, ge=1)
     license: str = "unknown"
+    precision: Literal["fp32", "fp16", "int8"] = "fp32"
     providers: list[str] | None = None  # explicit ORT providers; None = CUDA then CPU chain
+    intra_op_num_threads: int | None = Field(default=None, ge=1)
+    inter_op_num_threads: int | None = Field(default=None, ge=1)
+    execution_mode: Literal["sequential", "parallel"] | None = None
 
 
 @DETECTORS.register("onnx", config_model=OnnxDetectorConfig)
@@ -179,7 +213,27 @@ class OnnxDetector:
         self._ort_available = list(ort.get_available_providers())
         requested = self.cfg.providers or [ORT_CUDA, ORT_CPU]
         selected = select_providers(requested, self._ort_available)
-        self._session = ort.InferenceSession(str(onnx_path), providers=selected)
+        sess_options = None
+        if (
+            self.cfg.intra_op_num_threads is not None
+            or self.cfg.inter_op_num_threads is not None
+            or self.cfg.execution_mode is not None
+        ):
+            sess_options = ort.SessionOptions()
+            if self.cfg.intra_op_num_threads is not None:
+                sess_options.intra_op_num_threads = int(self.cfg.intra_op_num_threads)
+            if self.cfg.inter_op_num_threads is not None:
+                sess_options.inter_op_num_threads = int(self.cfg.inter_op_num_threads)
+            if self.cfg.execution_mode == "sequential":
+                sess_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+            elif self.cfg.execution_mode == "parallel":
+                sess_options.execution_mode = ort.ExecutionMode.ORT_PARALLEL
+        if sess_options is not None:
+            self._session = ort.InferenceSession(
+                str(onnx_path), sess_options=sess_options, providers=selected
+            )
+        else:
+            self._session = ort.InferenceSession(str(onnx_path), providers=selected)
         bound = list(self._session.get_providers())
         self._providers = bound or selected
         self._input_name = self._session.get_inputs()[0].name
@@ -225,12 +279,15 @@ class OnnxDetector:
             "name": self.name,
             "params": None,
             "imgsz": self.cfg.imgsz,
-            "precision": "fp32",
+            "precision": self.cfg.precision,
             "weights_hash": f"sha256:{self._weights_hash}" if self._weights_hash else None,
             "license": self.cfg.license,
             "engine": {
                 "onnxruntime": ort_version(),
                 "providers_available": list(self._ort_available),
                 "providers_selected": list(self._providers),
+                "intra_op_num_threads": self.cfg.intra_op_num_threads,
+                "inter_op_num_threads": self.cfg.inter_op_num_threads,
+                "execution_mode": self.cfg.execution_mode,
             },
         }

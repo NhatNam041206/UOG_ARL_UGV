@@ -17,6 +17,7 @@ from leafbot.preprocess.exg_mask import (
     compute_vegetation_mask,
 )
 from leafbot.preprocess.gamma import AutoGammaConfig, AutoGammaPreprocessor
+from leafbot.preprocess.presets import PresetPreprocessConfig, PresetPreprocessor
 from leafbot.preprocess.retinex import MsrcrConfig, MsrcrPreprocessor
 from leafbot.preprocess.whitebalance import GrayWorldConfig, GrayWorldPreprocessor
 
@@ -37,6 +38,8 @@ __all__ = [
     "GrayWorldPreprocessor",
     "MsrcrConfig",
     "MsrcrPreprocessor",
+    "PresetPreprocessConfig",
+    "PresetPreprocessor",
     "PrerenderResult",
     "build_image_transform",
     "compute_vegetation_mask",

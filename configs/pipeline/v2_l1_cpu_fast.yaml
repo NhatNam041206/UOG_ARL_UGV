@@ -1,0 +1,46 @@
+# Leafbot Pipeline v2 — L1 Fast CPU Detection (Phase I1 winner: YOLO26n @ 512 px, OpenVINO NNCF AA-INT8).
+# Selected by AC-L1-01 + AC-L1-02 on i7-11800H:
+#   - Sustained 60 s CPU @ 640x480: 90.95 FPS (mean 10.99 ms, p95 15.53 ms) WSL2 / 74.95 FPS (mean 13.34 ms, p95 17.80 ms) Windows
+#   - wsl_v2 val (503 imgs): mAP@0.5 = 0.8274 (+0.0116 vs YOLO11n-640 baseline 0.8158; +0.0039 vs same-weights FP32 0.8235)
+#   - Post-calibration ECE: 0.0314 (T = 0.7875, uncalibrated 0.0465)
+# Note: top-level `level: L1` will be added in Phase I5 when PipelineConfig gains multi-level L1..L4 routing.
+mode: realtime
+source:
+  type: camera
+  device: 0
+  width: 640
+  height: 480
+preprocess:
+  method: preset
+  preset: none
+roi:
+  type: full
+detector:
+  type: openvino
+  weights: models/yolo26n_512_ov_int8/model.xml
+  imgsz: 512
+  conf: 0.25
+  iou: 0.65
+  device: CPU
+  num_threads: 6
+  performance_hint: LATENCY
+  precision: int8
+  license: AGPL-3.0
+postprocess:
+  min_box_px: 24
+  nms_iou: 0.6
+tracker:
+  type: bytetrack
+  enabled: true
+confidence:
+  calibrator: models/yolo26n_512_ov_int8/calibrator.json
+  accept_threshold: 0.55
+crops:
+  max_per_frame: 5
+  pad: 0.1
+sinks:
+  - type: jsonl
+    path: runs/l1_live
+    filename: results.jsonl
+  - type: overlay
+    show: false

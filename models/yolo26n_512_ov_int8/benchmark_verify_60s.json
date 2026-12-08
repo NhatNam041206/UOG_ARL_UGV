@@ -1,0 +1,47 @@
+{
+  "frames": 5580,
+  "elapsed_s": 60.011,
+  "fps": 92.984,
+  "mean_ms": 10.753,
+  "p50_ms": 10.149,
+  "p95_ms": 15.39,
+  "p99_ms": 18.26,
+  "min_ms": 7.43,
+  "max_ms": 27.608,
+  "warmup_frames": 50,
+  "target_duration_s": 60.0,
+  "input_hw": [
+    480,
+    640
+  ],
+  "bg_cpu_start": {
+    "cpu_percent": 0.0,
+    "loadavg_1m": 0.854
+  },
+  "cpu_temp_start_c": null,
+  "cpu_temp_end_c": null,
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.35",
+  "processor": "x86_64",
+  "cpu_count": 8,
+  "detector_info": {
+    "name": "openvino-cpu",
+    "params": null,
+    "imgsz": 512,
+    "precision": "int8",
+    "weights_hash": "sha256:44e00fff8e0858e90233a59e3014bb8dce6ac0c4db0d2e4ede8af0becaf8d5c5",
+    "license": "unknown",
+    "engine": {
+      "openvino": "2026.5.0-23836-f36b4c17f38-releases/2026/5",
+      "device": "CPU",
+      "performance_hint": "LATENCY",
+      "num_threads": 6,
+      "xml_path": "~/leafbot-run/artifacts/runs/bench_i1/exports/yolo26n_512/ov_int8/model.xml"
+    }
+  },
+  "label": "claude_verify",
+  "runtime": "openvino",
+  "precision": "int8",
+  "model_imgsz": 512,
+  "num_threads": 6,
+  "weights": "~/leafbot-run/artifacts/runs/bench_i1/exports/yolo26n_512/ov_int8/model.xml"
+}

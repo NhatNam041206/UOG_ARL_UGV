@@ -1,0 +1,32 @@
+name: citrus_lemon
+group: C
+task: negatives
+format: classification
+license: CC BY 4.0
+version: "4"
+homepage: https://data.mendeley.com/datasets/smz8ffbthy/4
+files:
+  - filename: Lemon_Leaf_Dataset.zip
+    url: null
+    url_status: verified
+    sha256: 435d258d31e3fc963855b76ca08b34e5bb9fffe0811ea57b2d1b1c4acfa9069e
+    extract: false
+manual_download: true
+manual_instructions: >-
+  Fetch signed download_url via Mendeley public API
+  https://data.mendeley.com/public-api/datasets/smz8ffbthy/files?folder_id=root&version=4
+  (Accept: application/vnd.mendeley-public-dataset.1+json) or download Lemon_Leaf_Dataset.zip from
+  https://data.mendeley.com/datasets/smz8ffbthy/4 (DOI 10.17632/smz8ffbthy.4) and verify SHA-256.
+expected_images: 1959
+expected_annotations: 1959
+expected_zip_bytes: 57871727
+count_status: verified
+notes: >-
+  Citrus limon glossy elliptical look-alike leaf dataset (Mendeley smz8ffbthy v4, Bangladesh; CC BY 4.0).
+  Verified 2026-12-05: 1,959 valid JPGs (uniform 512x512, EXIF 1 on all 1,959, 0 corrupt) across 5 classes
+  (healthy_lemon_leaf 618, swallowtail_herbivory 504, citrus_leafminer 412, citrus_leaf_curl 278,
+  citrus_huanglongbing 147) — note v4 contains 1,959 images/5 classes (not 4,394/7 from v3 metadata).
+  Border pixel audit (median 255.0, std 0.4) shows white-background segmented cutouts (not natural field
+  backgrounds), causing single-linkage pHash chaining at h<=6 (953 near-dups = 48.65%, 0 exact byte dups).
+  Hold out strictly as glossy look-alike OOD 'other' test set for Stage 2; for natural-background orchard
+  citrus OOD, companion CC BY 4.0 Mendeley BDLemonLeaf (643f5bbc2t v6, 96.24 MB) is also documented.

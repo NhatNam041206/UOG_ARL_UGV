@@ -3,21 +3,36 @@ group: D
 task: T2
 format: classification
 license: CC BY 4.0
-version: "2019"
-homepage: https://data.mendeley.com/datasets/yy2k5y8mxg/1
-files: []
-manual_download: true
+version: "2019-lara2018"
+homepage: https://github.com/esgario/lara2018
+files:
+  - filename: bracol_gdrive_lara2018.zip
+    url: https://drive.usercontent.google.com/download?id=15YHebAGrx1Vhv8-naave-R5o3Uo70jsm&export=download&confirm=t
+    url_status: verified
+    sha256: e6fc32d504ae33e667475dec4c4aef710aac65ad12f16a401c706445c46c9f89
+    extract: false
+  - filename: esgario_lara2018_master.zip
+    url: https://github.com/esgario/lara2018/archive/refs/heads/master.zip
+    url_status: verified
+    sha256: b97e286d36d96cea6d49a58f36b6239fa5413c4fb5d9bd0fa0ac7b7e35be7984
+    extract: false
+manual_download: false
 manual_instructions: >-
-  Open the Mendeley Data homepage (DOI 10.17632/yy2k5y8mxg.1) in a browser, click
-  "Download All" to fetch the BRACOL coffee leaf archive, and place it under
-  $ARTIFACT_ROOT/data/raw/bracol/.
+  Primary clean source: official Google Drive archive linked from https://github.com/esgario/lara2018
+  (bracol_gdrive_lara2018.zip, 278,741,231 bytes) plus the GitHub repo zip (esgario_lara2018_master.zip,
+  117,719,838 bytes). Do NOT use Mendeley DOI 10.17632/yy2k5y8mxg.1 (verified 2026-12-05: even via the
+  per-file Mendeley API, BRACOL_coffee_leaf_ images_datasets.zip is 164,516,964 bytes and raises BadZipFile).
 expected_images: 1747
-expected_annotations: null
-count_status: report
+expected_annotations: 500
+expected_zip_bytes: 278741231
+count_status: verified
 notes: >-
-  BRACOL coffee leaves on white paper (abaxial side only). Cannot be used alone for T2
-  because it contains only one leaf-side class. Direct Mendeley file URLs require
-  browser/API download tokens and are not pinned here.
-  NOTE (verified 2026-12-01): the published Mendeley BRACOL archive is a damaged zip: 1,407 local
-  file headers, no end-of-archive record. It is NOT part of the upload set and is not
-  converted. This card is left as it was apart from this note.
+  BRACOL Coffea arabica leaves on white paper (abaxial side, lab setting, uniform 2048x1024, EXIF 1 on all
+  1,747 whole leaves, 0 corrupt). Verified 2026-12-05 from official esgario/lara2018 Google Drive archive
+  (bracol_gdrive_lara2018.zip): 1,747 whole leaves + 2,209 symptom crops + 500 3-class pixel segmentation
+  masks (RGB [0,0,0] background, [0,176,0] leaf, [255,0,0] symptom; 100% strict subset of the 1,747 leaf IDs).
+  Official legend.txt and dataset-full.csv define multi-label binary columns (miner, rust, phoma, cercospora)
+  plus predominant_stress (0 healthy 272, 1 miner 387, 2 rust 531, 3 phoma 348, 4 cercospora 147, 5 undetermined
+  62) and severity 0-4 (0:274, 1:966, 2:345, 3:106, 4:56). 372/1,747 leaves (21.3%) have co-occurring stresses.
+  pHash near-dups (h<=6): 120/1,747 (6.87%, 1 exact byte dup, 1,627 unique groups). Mendeley yy2k5y8mxg.1
+  archive remains damaged at source (SHA-256 25a2fc973137f92caa6700b95e645a0eceeb041c3cfc1eaba853f3e1b5fdfc1f).

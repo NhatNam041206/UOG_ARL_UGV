@@ -1,0 +1,75 @@
+name: coleaf
+group: D
+task: T2
+format: classification
+license: CC BY 4.0
+version: "2"
+homepage: https://data.mendeley.com/datasets/brfgw46wzb/2
+files:
+  - filename: boron-B.zip
+    url: null
+    url_status: verified
+    sha256: 45fdcd2e271accf728ba83bd1628a3cf518d4d28b75c7e6d315c04a989d6d121
+    extract: false
+  - filename: calcium-Ca.zip
+    url: null
+    url_status: verified
+    sha256: cdd32dadead0fa77363cfa1f05da6dcc4bda8527f6825bb8a301a2ad1bbdb182
+    extract: false
+  - filename: healthy.zip
+    url: null
+    url_status: verified
+    sha256: d75af50abc00ab515f688c6c19535b8738fbe2b6705490efae037daa284dd2dc
+    extract: false
+  - filename: iron-Fe.zip
+    url: null
+    url_status: verified
+    sha256: e498623141056b60c769971b0e1d21a85536995733be5c3150d84db88d48be05
+    extract: false
+  - filename: magnesium-Mg.zip
+    url: null
+    url_status: verified
+    sha256: 76a60fa8665427855ed5c8ee3454d093ceeae2009710cac3d5808783a7db024b
+    extract: false
+  - filename: manganese-Mn.zip
+    url: null
+    url_status: verified
+    sha256: 6ce4338b390b502a81c94906261a20721229d39375937e5e79fb7ea658b6f26f
+    extract: false
+  - filename: more-deficiencies.zip
+    url: null
+    url_status: verified
+    sha256: b594bae60eb439813bb47af06307e1b45e5f2e622382256d20340b8899891579
+    extract: false
+  - filename: nitrogen-N.zip
+    url: null
+    url_status: verified
+    sha256: a07226d40ae5a9ed14e9f6f824be9719e995d063bf1637e3112f3a75306600bb
+    extract: false
+  - filename: phosphorus-P.zip
+    url: null
+    url_status: verified
+    sha256: b348185b75ea69b7a55c8a9873a8d40402a9d717368ef76441fd1f00595eda0a
+    extract: false
+  - filename: potasium-K.zip
+    url: null
+    url_status: verified
+    sha256: f9fb626229aacd459737005bdba8d3263dea427a737bc127530fb654ede81ea2
+    extract: false
+manual_download: true
+manual_instructions: >-
+  Fetch all 10 per-class zips via Mendeley public API
+  https://data.mendeley.com/public-api/datasets/brfgw46wzb/files?folder_id=root&version=2
+  (Accept: application/vnd.mendeley-public-dataset.1+json) or from
+  https://data.mendeley.com/datasets/brfgw46wzb/2 (DOI 10.17632/brfgw46wzb.2) and verify SHA-256.
+expected_images: 1006
+expected_annotations: 1006
+expected_zip_bytes: 2061021043
+count_status: verified
+notes: >-
+  CoLeaf-DB Coffea arabica nutrient-deficiency leaves in shadow-free white muslin lightbox (Cajamarca, Peru;
+  1,006 valid, 0 corrupt; mostly 4000x3000 [688] / 3000x4000 [160] plus ~151 smaller crops; EXIF 1:934, 3:9,
+  6:48, 8:15). Classes: phosphorus-P 246, calcium-Ca 162, more-deficiencies 104, boron-B 101, potasium-K 96,
+  manganese-Mn 83, magnesium-Mg 79, iron-Fe 65, nitrogen-N 64, healthy 6. Audit (2026-12-05) found 33 exact
+  byte duplicates (7 cross-class, 26 within-class) and 297 pHash near-dups (29.52% at h<=6, inflated by uniform
+  white lightbox). Used as L2 coffee positives (chlorotic leaves) and L4 abiotic negative controls (not infectious).
