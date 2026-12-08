@@ -1,6 +1,6 @@
 # Webcam test on a fresh Windows PC (CPU only)
 
-Goal: see on your own webcam whether the detector finds leaves. Branch `wip/i1-fast-webcam` is a work in progress that has not been reviewed. You need Windows 10/11, a webcam and an internet connection. No GPU, no coding tools.
+Goal: see on your own webcam whether the detector finds leaves. Branch `wip/i1-fast-webcam` contains the reviewed I1 detector (OpenVINO INT8) plus unreviewed research and design documents. You need Windows 10/11, a webcam and an internet connection. No GPU, no coding tools.
 
 ## 1. Install two programs (once)
 
@@ -62,4 +62,4 @@ A screenshot of the window (it shows FPS and leaf count), your CPU name (Setting
 
 - Licence: the model weights are AGPL-3.0 (derived from Ultralytics YOLO). Data are CC BY 4.0 public datasets.
 - Speed figures in `models/README.md` were measured on a different laptop and for the detector alone; your numbers will differ.
-- This branch is an unreviewed snapshot. Do not use it for anything final.
+- The I1 detector passed review (2026-12-08). Nothing here is a final result: validation split only, single seed, test split locked.

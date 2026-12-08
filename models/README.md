@@ -24,7 +24,7 @@ Run it: `python -m leafbot.cli run -c configs/pipeline/sample_onnx_cpu.yaml -s f
 
 ---
 
-# WIP models: YOLO26n 512 px, OpenVINO (branch `wip/i1-fast-webcam`, not reviewed)
+# WIP models: YOLO26n 512 px, OpenVINO (branch `wip/i1-fast-webcam`, detector reviewed)
 
 | Item | Value |
 |---|---|
@@ -32,8 +32,8 @@ Run it: `python -m leafbot.cli run -c configs/pipeline/sample_onnx_cpu.yaml -s f
 | `yolo26n_512_ov_int8/` | OpenVINO IR, post-training INT8 (NNCF accuracy-aware, calibrated on 300 TRAIN images only; no training or fine-tuning was done) |
 | `yolo26n_512_ov_fp32/` | The same weights in OpenVINO FP32, a fallback if INT8 misbehaves on your CPU |
 | Validation (503 images, 1,288 boxes, single seed) | INT8 mAP@0.5 0.8274, mAP@0.5:0.95 0.5799, small-leaf recall 0.427. FP32 mAP@0.5 0.8235, mAP@0.5:0.95 0.6042, small-leaf recall 0.455. INT8 loses localisation quality (mAP@0.5:0.95 -0.024) even though mAP@0.5 is slightly higher; the difference in mAP@0.5 is within noise |
-| Speed (detector only, 640x480 frames, 6 threads, 60 s, 11th Gen i7-11800H, WSL2) | 92.98 FPS in the verification run (`benchmark_verify_60s.json`), 90.95 FPS in the first run (`benchmark_agy_60s.json`). Full-pipeline speed is NOT yet measured |
-| Reliability | WIP, not reviewed, validation split only, not a final result. The test split is locked |
+| Speed (detector only, 640x480 frames, 6 threads, 60 s, 11th Gen i7-11800H, WSL2) | 92.98 FPS in the verification run (`benchmark_verify_60s.json`), 90.95 FPS in the first run (`benchmark_agy_60s.json`). Full L1 pipeline (decode, preprocess none, detector, postprocess, ByteTrack, calibrated confidence, jsonl + overlay sinks, 60 s): 60.04 FPS, mean 16.65 ms, p95 21.97 ms in the verification run; 51.75 FPS in the first run |
+| Reliability | Detector passed review. Validation split only, single seed, not a final result. The test split is locked |
 
 | File | Size | SHA-256 |
 |---|---:|---|

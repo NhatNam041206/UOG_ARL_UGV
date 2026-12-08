@@ -1,0 +1,3 @@
+# Review 02: I1 fast CPU detection
+Status: APPROVED
+Verified by Claude myself: full L1 pipeline (OpenVINO INT8 yolo26n 512, 6 threads, tracker, calibrated confidence, jsonl+overlay sinks, 640x480 replay, 60 s, idle CPU) 60.04 FPS, mean 16.65 ms, p95 21.97 ms (AC-L1-01 gate 25 FPS: PASS; AGY measured 51.75 FPS). Tests (33) pass, ruff clean. auto-preset thresholds re-derived on TRAIN images only; AC-S0-02 delta 0.0000 on the selected model. Executive summary now states the mAP@0.5:0.95 and small-leaf recall loss of INT8. Staging instructions and a samples run are documented. No training was run. Open: AC-L1-05 not applicable (no frame skipping), Windows-native top-2 reported by AGY (not re-run by Claude).

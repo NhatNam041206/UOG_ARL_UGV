@@ -1,6 +1,6 @@
 # Test webcam trên máy Windows mới (chỉ CPU)
 
-Mục tiêu: xem trên webcam của bạn, mô hình có nhận ra lá không. Nhánh `wip/i1-fast-webcam` là bản đang làm dở, chưa qua duyệt. Cần Windows 10/11, webcam và Internet. Không cần GPU.
+Mục tiêu: xem trên webcam của bạn, mô hình có nhận ra lá không. Nhánh `wip/i1-fast-webcam` chứa bộ phát hiện I1 (OpenVINO INT8) đã qua duyệt, cùng các tài liệu nghiên cứu và thiết kế. Cần Windows 10/11, webcam và Internet. Không cần GPU.
 
 ## 1. Cài hai chương trình (một lần)
 
@@ -62,4 +62,4 @@ Mẹo: đưa một cành lá thật hoặc ảnh lá trước camera. Khung xu�
 
 - Giấy phép: trọng số mô hình theo AGPL-3.0 (dẫn xuất từ Ultralytics YOLO). Dữ liệu là bộ dữ liệu công khai CC BY 4.0.
 - Số FPS trong `models/README.md` đo trên laptop khác và chỉ cho riêng bước detect, nên số của bạn sẽ khác.
-- Nhánh này là bản chụp chưa duyệt. Đừng dùng cho việc chính thức.
+- Bộ phát hiện I1 đã qua duyệt (08/12/2026). Chưa có kết quả cuối cùng: chỉ đo trên tập val, một seed, tập test vẫn khóa.

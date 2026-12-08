@@ -141,3 +141,43 @@ leafbot eval bench \
 
 See [TRAINING.md](TRAINING.md) for the shared queue/registry specification and [COLAB.md](COLAB.md)
 for the Google Colab notebook flow.
+
+---
+
+## 5. Fast CPU OpenVINO INT8 Staging (`configs/pipeline/v2_l1_cpu_fast.yaml`)
+
+`configs/pipeline/v2_l1_cpu_fast.yaml` points at the git-ignored local directory
+`models/yolo26n_512_ov_int8/` (`model.xml`, `model.bin`, and `calibrator.json`). Export and stage
+the OpenVINO NNCF INT8 artifacts into the repository worktree before running `leafbot run`:
+
+### WSL2 (Ubuntu 22.04)
+
+```bash
+source ~/leafbot-run/env.sh
+cd <workspace>/leafbot-vision-i1
+
+# 1. Stage the exported OpenVINO INT8 IR + val-fitted calibrator (git-ignored)
+mkdir -p models/yolo26n_512_ov_int8
+cp ~/leafbot-run/artifacts/runs/bench_i1/exports/yolo26n_512/ov_int8/model.xml \
+   ~/leafbot-run/artifacts/runs/bench_i1/exports/yolo26n_512/ov_int8/model.bin \
+   ~/leafbot-run/artifacts/runs/bench_i1/eval/yolo26n_512_ov_int8/calibrator.json \
+   models/yolo26n_512_ov_int8/
+
+# 2. Smoke-run the fast CPU config on the 6 bundled sample images
+leafbot run -c configs/pipeline/v2_l1_cpu_fast.yaml -s folder:samples -o runs/l1_samples --mode sync
+```
+
+### Windows-native (PowerShell)
+
+When running from Windows (e.g. inside an isolated `.venv-win` with `openvino`), copy the exact same
+three files from the WSL ext4 UNC path into `models\yolo26n_512_ov_int8\`:
+
+```powershell
+Set-Location <workspace>\leafbot-vision-i1
+New-Item -ItemType Directory -Force models\yolo26n_512_ov_int8 | Out-Null
+Copy-Item <wsl-home>\leafbot-run\artifacts\runs\bench_i1\exports\yolo26n_512\ov_int8\model.xml models\yolo26n_512_ov_int8\
+Copy-Item <wsl-home>\leafbot-run\artifacts\runs\bench_i1\exports\yolo26n_512\ov_int8\model.bin models\yolo26n_512_ov_int8\
+Copy-Item <wsl-home>\leafbot-run\artifacts\runs\bench_i1\eval\yolo26n_512_ov_int8\calibrator.json models\yolo26n_512_ov_int8\
+
+.\.venv-win\Scripts\python.exe -m leafbot.cli run -c configs\pipeline\v2_l1_cpu_fast.yaml -s folder:samples -o runs\l1_samples --mode sync
+```
