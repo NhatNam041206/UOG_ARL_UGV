@@ -21,7 +21,7 @@ from leafbot.core.config import PipelineConfig
 from leafbot.core.pipeline import Pipeline
 from leafbot.core.types import Frame, FrameResult
 from leafbot.sinks.jsonl import frame_result_to_record
-from leafbot.sinks.overlay import render_overlay, render_raw_vs_guarded_overlay
+from leafbot.sinks.overlay import DisplayMode, render_overlay
 from leafbot.web.services.lab_context import LabContext
 from leafbot.web.services.lab_models import describe_models, inspect_config_models
 from leafbot.web.services.lab_store import LabError
@@ -151,7 +151,8 @@ def _run_image_side(
     config_dict: dict[str, Any],
     *,
     out_png: Path,
-    raw_overlay: bool,
+    display_mode: DisplayMode | None,
+    show_labels: bool,
     pipeline_svc: PipelineService,
 ) -> dict[str, Any]:
     cfg_dict = _enforce_cpu_only(config_dict, pipeline_svc)
@@ -172,7 +173,7 @@ def _run_image_side(
             camera_id="upload",
         )
         result = pipeline.process_frame(frame)
-        overlay = render_raw_vs_guarded_overlay(result) if raw_overlay else render_overlay(result)
+        overlay = render_overlay(result, display_mode=display_mode, show_labels=show_labels)
         out_png.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(out_png), overlay)
         metrics = _summarize_single_result(result)
@@ -192,7 +193,8 @@ def _run_clip_side(
     out_video: Path,
     out_preview: Path,
     max_frames: int,
-    raw_overlay: bool,
+    display_mode: DisplayMode | None,
+    show_labels: bool,
     pipeline_svc: PipelineService,
 ) -> dict[str, Any]:
     cfg_dict = _enforce_cpu_only(config_dict, pipeline_svc)
@@ -218,7 +220,7 @@ def _run_clip_side(
 
     try:
         for res in pipeline.iter_results(max_frames=max_frames):
-            overlay = render_raw_vs_guarded_overlay(res) if raw_overlay else render_overlay(res)
+            overlay = render_overlay(res, display_mode=display_mode, show_labels=show_labels)
             if writer is None:
                 h, w = overlay.shape[:2]
                 fps = float(res.frame.meta.get("fps") or 15.0)
@@ -286,8 +288,13 @@ def compare_image_ab(
     model_a: str | None = None,
     model_b: str | None = None,
     raw_overlay: bool = False,
+    display_mode: DisplayMode | None = None,
+    show_labels: bool = True,
 ) -> dict[str, Any]:
     """Run Profile A then Profile B sequentially on the same uploaded image."""
+    effective_mode: DisplayMode | None = (
+        display_mode if display_mode is not None else ("raw" if raw_overlay else "passed+uncertain")
+    )
     arr = np.frombuffer(image_bytes, dtype=np.uint8)
     img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if img is None:
@@ -311,14 +318,16 @@ def compare_image_ab(
             img,
             cfg_a,
             out_png=out_dir / "a.png",
-            raw_overlay=raw_overlay,
+            display_mode=effective_mode,
+            show_labels=show_labels,
             pipeline_svc=pipeline_svc,
         )
         right_res = _run_image_side(
             img,
             cfg_b,
             out_png=out_dir / "b.png",
-            raw_overlay=raw_overlay,
+            display_mode=effective_mode,
+            show_labels=show_labels,
             pipeline_svc=pipeline_svc,
         )
     finally:
@@ -328,7 +337,9 @@ def compare_image_ab(
         "compare_id": cmp_id,
         "kind": "image",
         "execution": "sequential",
-        "raw_overlay": raw_overlay,
+        "raw_overlay": effective_mode == "raw",
+        "display_mode": effective_mode,
+        "show_labels": show_labels,
         "left": {
             "profile_id": profile_a,
             "profile_name": name_a,
@@ -358,8 +369,13 @@ def compare_clip_ab(
     model_b: str | None = None,
     max_frames: int = DEFAULT_COMPARE_CLIP_MAX_FRAMES,
     raw_overlay: bool = False,
+    display_mode: DisplayMode | None = None,
+    show_labels: bool = True,
 ) -> dict[str, Any]:
     """Run Profile A then Profile B sequentially on the same stored clip."""
+    effective_mode: DisplayMode | None = (
+        display_mode if display_mode is not None else ("raw" if raw_overlay else "passed+uncertain")
+    )
     clip_path = lab.clips.raw_path(clip_id)
     name_a, cfg_a, mod_a = _resolve_profile_side(
         lab, pipeline_svc, profile_id=profile_a, model_id=model_a
@@ -381,7 +397,8 @@ def compare_clip_ab(
             out_video=out_dir / "a.mp4",
             out_preview=out_dir / "a_preview.png",
             max_frames=max_frames,
-            raw_overlay=raw_overlay,
+            display_mode=effective_mode,
+            show_labels=show_labels,
             pipeline_svc=pipeline_svc,
         )
         right_res = _run_clip_side(
@@ -390,7 +407,8 @@ def compare_clip_ab(
             out_video=out_dir / "b.mp4",
             out_preview=out_dir / "b_preview.png",
             max_frames=max_frames,
-            raw_overlay=raw_overlay,
+            display_mode=effective_mode,
+            show_labels=show_labels,
             pipeline_svc=pipeline_svc,
         )
     finally:
@@ -401,7 +419,9 @@ def compare_clip_ab(
         "kind": "clip",
         "clip_id": clip_id,
         "execution": "sequential",
-        "raw_overlay": raw_overlay,
+        "raw_overlay": effective_mode == "raw",
+        "display_mode": effective_mode,
+        "show_labels": show_labels,
         "left": {
             "profile_id": profile_a,
             "profile_name": name_a,

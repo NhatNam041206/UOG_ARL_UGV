@@ -44,6 +44,17 @@
             <option value="fast">as fast as possible</option>
           </select>
         </div>
+        <div class="field">
+          <label for="lab-display-mode">Box display</label>
+          <select id="lab-display-mode">
+            <option value="passed">passed only</option>
+            <option value="passed+uncertain" selected>passed + uncertain (default)</option>
+            <option value="all">all (accepted / uncertain / rejected)</option>
+            <option value="rejected">rejected only (debug FN)</option>
+            <option value="raw">raw detector boxes (side by side)</option>
+          </select>
+        </div>
+        <label class="checkbox-field"><input id="lab-show-labels" type="checkbox" checked> Labels</label>
         <label class="checkbox-field"><input id="lab-loop" type="checkbox" checked> Loop clip</label>
         <button id="lab-start" type="button">Start</button>
         <button id="lab-apply" type="button" class="secondary">Apply changes</button>
@@ -76,11 +87,27 @@
             <tbody id="m-stages"><tr><td colspan="2" class="muted">No frames yet.</td></tr></tbody>
           </table>
           <p class="muted" id="m-reasons"></p>
-          <label class="checkbox-field"><input id="lab-raw" type="checkbox"> Show raw detector boxes beside guarded overlay (also shows rejected rows)</label>
+          <label class="checkbox-field"><input id="lab-raw" type="checkbox"> Quick raw detector side-by-side view</label>
           <table>
             <thead><tr><th>ID</th><th>Conf</th><th>Status</th><th>Reason</th><th>Box</th></tr></thead>
             <tbody id="m-leaves"><tr><td colspan="5" class="muted">Waiting for frames.</td></tr></tbody>
           </table>
+        </section>
+
+        <section class="card" id="thresholds-card">
+          <h2>Decision Thresholds (Live)</h2>
+          <p class="muted">Adjust decision thresholds live without restarting the stream or reloading the model. Changes re-label the cached frame immediately.</p>
+          <div class="thr-summary">
+            <span id="thr-would-pass" class="mono">0 would pass at threshold 0.55</span>
+            <span id="thr-counts" class="muted mono">acc=0 | unc=0 | rej=0</span>
+          </div>
+          <div id="thr-histogram" class="thr-hist" aria-label="Calibrated score histogram"></div>
+          <div id="thr-sliders" class="thr-grid"></div>
+          <div id="thr-error" class="alert hidden" role="alert"></div>
+          <div class="controls">
+            <button id="btn-thr-reset" type="button" class="secondary">Reset to profile values</button>
+            <button id="btn-thr-save" type="button">Save into profile</button>
+          </div>
         </section>
 
         <section class="card">

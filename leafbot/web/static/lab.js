@@ -12,6 +12,17 @@
     paramEls: [], // [{mod, param, el}] for the parameters currently rendered
     profiles: [],
     selectedProfile: null, // {id, version, builtin}
+    profileConfigSnapshot: null, // config of last loaded profile for Reset to profile
+    thresholdDefaults: {
+      detector_conf: 0.25,
+      nms_iou: 0.6,
+      accept_threshold: 0.55,
+      tau_accept: 0.55,
+      tau_reject: 0.35,
+      min_hits: 2,
+      ema_alpha: 0.6,
+    },
+    thrTimer: null,
     clips: [],
     selectedClip: null,
     ws: null,
@@ -303,6 +314,7 @@
     state.config = JSON.parse(JSON.stringify(config || {}));
     if (!state.caps) return;
     renderModules();
+    renderThresholdPanel();
   }
 
   // ----- models ------------------------------------------------------------------------------
@@ -368,13 +380,17 @@
 
   // ----- live bar ----------------------------------------------------------------------------
   function liveBody() {
+    const mode = $("lab-display-mode") ? $("lab-display-mode").value : "passed+uncertain";
+    const labels = $("lab-show-labels") ? $("lab-show-labels").checked : true;
     return {
       source: $("lab-source").value.trim(),
       model_id: $("lab-model").value || null,
       config: collectConfig(),
       pacing: $("lab-pacing").value,
       loop_video: $("lab-loop").checked,
-      raw_overlay: $("lab-raw").checked,
+      display_mode: mode,
+      show_labels: labels,
+      raw_overlay: mode === "raw",
     };
   }
 
@@ -434,9 +450,246 @@
         return "<tr><td>" + UI.escapeHtml(k) + '</td><td class="mono">' + Number(timings[k]).toFixed(2) + "</td></tr>";
       }).join("");
     }
-    const raw = $("lab-raw").checked;
-    const shown = raw ? leaves : leaves.filter(function (leaf) { return leaf.status !== "rejected"; });
+    const mode = $("lab-display-mode") ? $("lab-display-mode").value : "passed+uncertain";
+    let shown = leaves;
+    if (mode === "passed") {
+      shown = leaves.filter(function (leaf) { return leaf.status === "accepted"; });
+    } else if (mode === "passed+uncertain") {
+      shown = leaves.filter(function (leaf) { return leaf.status !== "rejected"; });
+    } else if (mode === "rejected") {
+      shown = leaves.filter(function (leaf) { return leaf.status === "rejected"; });
+    }
     UI.renderLeafRows($("m-leaves"), shown);
+    updateThresholdReadout(payload, counts);
+  }
+
+  function updateThresholdReadout(payload, counts) {
+    const acceptThr = Number(
+      getDotted(state.config || {}, "confidence.accept_threshold") ??
+        payload.accept_threshold ??
+        0.55
+    );
+    const leaves = payload.leaves || [];
+    const wouldPass =
+      payload.would_pass_at_threshold !== undefined
+        ? payload.would_pass_at_threshold
+        : leaves.filter(function (lf) { return Number(lf.conf ?? 0) >= acceptThr; }).length;
+    const wpEl = $("thr-would-pass");
+    if (wpEl) {
+      wpEl.textContent = wouldPass + " would pass at threshold " + acceptThr.toFixed(2);
+    }
+    const cntEl = $("thr-counts");
+    if (cntEl) {
+      cntEl.textContent =
+        "acc=" + counts.accepted + " | unc=" + counts.uncertain + " | rej=" + counts.rejected;
+    }
+    if (payload.score_histogram) {
+      renderScoreHistogram(payload.score_histogram, acceptThr);
+    }
+  }
+
+  function renderScoreHistogram(hist, acceptThr) {
+    const box = $("thr-histogram");
+    if (!box) return;
+    const counts = (hist && hist.counts) || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const maxVal = Math.max(1, Math.max.apply(null, counts));
+    const w = 320;
+    const h = 58;
+    const padL = 8;
+    const padR = 8;
+    const padB = 14;
+    const plotW = w - padL - padR;
+    const plotH = h - padB - 6;
+    const barW = plotW / 10;
+    const bars = counts
+      .map(function (c, i) {
+        const bh = Math.round((c / maxVal) * plotH);
+        const x = padL + i * barW + 2;
+        const y = 6 + (plotH - bh);
+        return (
+          '<rect x="' +
+          x.toFixed(1) +
+          '" y="' +
+          y.toFixed(1) +
+          '" width="' +
+          (barW - 4).toFixed(1) +
+          '" height="' +
+          bh +
+          '" fill="#38bdf8" opacity="0.75"/>'
+        );
+      })
+      .join("");
+    const tx = padL + Math.max(0, Math.min(1, Number(acceptThr || 0.55))) * plotW;
+    box.innerHTML =
+      '<svg viewBox="0 0 ' +
+      w +
+      " " +
+      h +
+      '" width="100%" height="' +
+      h +
+      '" role="img" aria-label="Score histogram">' +
+      '<rect x="0" y="0" width="' +
+      w +
+      '" height="' +
+      h +
+      '" fill="#0f172a" rx="6" stroke="#2b3544"/>' +
+      bars +
+      '<line x1="' +
+      tx.toFixed(1) +
+      '" y1="4" x2="' +
+      tx.toFixed(1) +
+      '" y2="' +
+      (h - padB) +
+      '" stroke="#22c55e" stroke-width="2"/>' +
+      '<text x="' +
+      padL +
+      '" y="' +
+      (h - 3) +
+      '" font-size="9" fill="#94a3b8">0.0</text>' +
+      '<text x="' +
+      (w / 2 - 18) +
+      '" y="' +
+      (h - 3) +
+      '" font-size="9" fill="#94a3b8">scores (n=' +
+      (hist.total || 0) +
+      ")</text>" +
+      '<text x="' +
+      (w - 22) +
+      '" y="' +
+      (h - 3) +
+      '" font-size="9" fill="#94a3b8">1.0</text></svg>';
+  }
+
+  const THRESHOLD_SPECS = [
+    { key: "detector_conf", path: "detector.conf", label: "Detector conf floor", min: 0, max: 1, step: 0.01, isInt: false, guardOnly: false },
+    { key: "nms_iou", path: "postprocess.nms_iou", label: "NMS IoU", min: 0, max: 1, step: 0.01, isInt: false, guardOnly: false },
+    { key: "accept_threshold", path: "confidence.accept_threshold", label: "Calibrated accept_threshold", min: 0, max: 1, step: 0.01, isInt: false, guardOnly: false },
+    { key: "tau_accept", path: "guard.tau_accept", label: "Guard tau_accept", min: 0, max: 1, step: 0.01, isInt: false, guardOnly: true },
+    { key: "tau_reject", path: "guard.tau_reject", label: "Guard tau_reject", min: 0, max: 1, step: 0.01, isInt: false, guardOnly: true },
+    { key: "min_hits", path: "guard.min_hits", label: "Guard min_hits", min: 1, max: 15, step: 1, isInt: true, guardOnly: true },
+    { key: "ema_alpha", path: "guard.ema_alpha", label: "Guard ema_alpha", min: 0.05, max: 1, step: 0.05, isInt: false, guardOnly: true },
+  ];
+
+  function renderThresholdPanel() {
+    const grid = $("thr-sliders");
+    if (!grid) return;
+    grid.innerHTML = "";
+    const cfg = state.config || {};
+    const profCfg = state.profileConfigSnapshot || null;
+    const guardOn = Boolean(getDotted(cfg, "guard.enabled"));
+    for (const spec of THRESHOLD_SPECS) {
+      const curRaw = getDotted(cfg, spec.path);
+      const defVal = state.thresholdDefaults[spec.key];
+      const curVal = curRaw !== undefined && curRaw !== null ? Number(curRaw) : Number(defVal);
+      const profRaw = profCfg ? getDotted(profCfg, spec.path) : undefined;
+      const row = el("div", { class: "thr-row" + (spec.guardOnly && !guardOn ? " guard-off" : "") });
+      row.appendChild(el("label", { for: "thr-num-" + spec.key }, spec.label));
+      const range = el("input", {
+        id: "thr-rng-" + spec.key,
+        type: "range",
+        min: String(spec.min),
+        max: String(spec.max),
+        step: String(spec.step),
+        value: String(curVal),
+      });
+      const num = el("input", {
+        id: "thr-num-" + spec.key,
+        type: "number",
+        min: String(spec.min),
+        max: String(spec.max),
+        step: String(spec.step),
+        value: String(curVal),
+      });
+      const onChange = function (valStr) {
+        const parsed = spec.isInt ? parseInt(valStr, 10) : parseFloat(valStr);
+        if (Number.isNaN(parsed)) return;
+        range.value = String(parsed);
+        num.value = String(parsed);
+        setDotted(state.config, spec.path, parsed);
+        scheduleThresholdApply(spec.key, parsed);
+      };
+      range.addEventListener("input", function () { onChange(range.value); });
+      num.addEventListener("change", function () { onChange(num.value); });
+      row.appendChild(range);
+      row.appendChild(num);
+      const profTxt = profRaw !== undefined && profRaw !== null ? String(profRaw) : "-";
+      row.appendChild(
+        el("div", { class: "thr-meta mono" }, "default: " + defVal + " | profile: " + profTxt)
+      );
+      grid.appendChild(row);
+    }
+    const acceptThr = Number(getDotted(cfg, "confidence.accept_threshold") ?? 0.55);
+    renderScoreHistogram((state.lastPayload && state.lastPayload.score_histogram) || { counts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], total: 0 }, acceptThr);
+  }
+
+  function scheduleThresholdApply(key, value) {
+    if (state.thrTimer) clearTimeout(state.thrTimer);
+    state.thrTimer = setTimeout(function () {
+      const patch = {};
+      patch[key] = value;
+      applyThresholdsPatch(patch);
+    }, 80);
+  }
+
+  async function applyThresholdsPatch(patch) {
+    const errBox = $("thr-error");
+    if (errBox) {
+      errBox.classList.add("hidden");
+      errBox.textContent = "";
+    }
+    try {
+      const res = await UI.apiJson(API + "/live/thresholds", jsonOpts("POST", patch));
+      if (res.config) {
+        state.config = res.config;
+        renderModules();
+      }
+      if (res.live && res.live.latest) {
+        state.lastPayload = res.live.latest;
+        renderMetrics(res.live.latest);
+      } else {
+        updateThresholdReadout(
+          { leaves: [], accept_threshold: res.accept_threshold, would_pass_at_threshold: res.would_pass_at_threshold },
+          res.counts || { accepted: 0, uncertain: 0, rejected: 0 }
+        );
+      }
+      if (state.streamOn) {
+        $("lab-stream").src = "/api/live/stream.mjpg?t=" + Date.now();
+      }
+    } catch (err) {
+      if (errBox) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("hidden");
+      }
+    }
+  }
+
+  async function resetThresholdsToProfile() {
+    if (!state.profileConfigSnapshot) {
+      alertBox("Load a profile first to reset thresholds to its stored values.");
+      return;
+    }
+    const patch = {};
+    for (const spec of THRESHOLD_SPECS) {
+      const v = getDotted(state.profileConfigSnapshot, spec.path);
+      if (v !== undefined && v !== null) {
+        patch[spec.key] = v;
+        setDotted(state.config, spec.path, v);
+      }
+    }
+    renderThresholdPanel();
+    await applyThresholdsPatch(patch);
+    alertBox("Thresholds reset to profile values.", true);
+  }
+
+  async function saveThresholdsIntoProfile() {
+    const sel = state.selectedProfile;
+    if (!sel || sel.builtin) {
+      alertBox("Select a user profile first (built-in profiles are read-only; duplicate one to save).");
+      return;
+    }
+    await updateProfile();
+    state.profileConfigSnapshot = JSON.parse(JSON.stringify(state.config || {}));
+    renderThresholdPanel();
   }
 
   async function pollStatus() {
@@ -574,17 +827,30 @@
     }
   }
 
-  async function toggleRawOverlay() {
-    const raw = $("lab-raw").checked;
+  async function applyDisplayOptions() {
+    const mode = $("lab-display-mode") ? $("lab-display-mode").value : "passed+uncertain";
+    const labels = $("lab-show-labels") ? $("lab-show-labels").checked : true;
+    if ($("lab-raw")) $("lab-raw").checked = mode === "raw";
     if (state.lastPayload) renderMetrics(state.lastPayload);
     try {
-      await UI.apiJson(API + "/live/overlay", jsonOpts("POST", { raw_overlay: raw }));
+      await UI.apiJson(
+        API + "/live/overlay",
+        jsonOpts("POST", { display_mode: mode, show_labels: labels })
+      );
       if (state.streamOn) {
         $("lab-stream").src = "/api/live/stream.mjpg?t=" + Date.now();
       }
     } catch (err) {
       alertBox(err.message);
     }
+  }
+
+  async function toggleRawOverlay() {
+    const raw = $("lab-raw").checked;
+    if ($("lab-display-mode")) {
+      $("lab-display-mode").value = raw ? "raw" : "passed+uncertain";
+    }
+    await applyDisplayOptions();
   }
 
   // ----- A/B compare -------------------------------------------------------------------------
@@ -653,6 +919,8 @@
     if ($("ab-model-a").value) fd.append("model_a", $("ab-model-a").value);
     if ($("ab-model-b").value) fd.append("model_b", $("ab-model-b").value);
     fd.append("raw_overlay", $("lab-raw").checked ? "true" : "false");
+    if ($("lab-display-mode")) fd.append("display_mode", $("lab-display-mode").value);
+    if ($("lab-show-labels")) fd.append("show_labels", $("lab-show-labels").checked ? "true" : "false");
     $("ab-state").textContent = "Running Side A then Side B sequentially...";
     try {
       const res = await UI.apiJson(API + "/compare/image", formOpts("POST", fd));
@@ -675,6 +943,8 @@
       model_a: $("ab-model-a").value || null,
       model_b: $("ab-model-b").value || null,
       raw_overlay: $("lab-raw").checked,
+      display_mode: $("lab-display-mode") ? $("lab-display-mode").value : "passed+uncertain",
+      show_labels: $("lab-show-labels") ? $("lab-show-labels").checked : true,
     };
     $("ab-state").textContent = "Running Side A then Side B sequentially on clip...";
     try {
@@ -730,6 +1000,7 @@
         alertBox("Built-in profile is not valid: " + p.error);
         return;
       }
+      state.profileConfigSnapshot = JSON.parse(JSON.stringify(p.config || {}));
       reloadFormFrom(p.config);
       if (p.model_id && state.models.some(function (m) { return m.id === p.model_id; })) {
         $("lab-model").value = p.model_id;
@@ -1197,6 +1468,14 @@
   async function init() {
     try {
       state.caps = await UI.apiJson(API + "/capabilities");
+      const thrInfo = await UI.apiJson(API + "/live/thresholds");
+      if (thrInfo && thrInfo.defaults) state.thresholdDefaults = thrInfo.defaults;
+      if ($("lab-display-mode") && thrInfo && thrInfo.display_mode) {
+        $("lab-display-mode").value = thrInfo.display_mode;
+      }
+      if ($("lab-show-labels") && thrInfo && thrInfo.show_labels !== undefined) {
+        $("lab-show-labels").checked = Boolean(thrInfo.show_labels);
+      }
       const settings = await UI.apiJson(API + "/live/settings");
       state.statusActive = Boolean(settings.live && settings.live.active);
       $("lab-source").value = settings.source || "camera:0";
@@ -1221,7 +1500,11 @@
     $("lab-resume").addEventListener("click", resumeLive);
     $("lab-step").addEventListener("click", stepLive);
     $("lab-stop").addEventListener("click", stopLive);
+    $("lab-display-mode").addEventListener("change", applyDisplayOptions);
+    $("lab-show-labels").addEventListener("change", applyDisplayOptions);
     $("lab-raw").addEventListener("change", toggleRawOverlay);
+    $("btn-thr-reset").addEventListener("click", resetThresholdsToProfile);
+    $("btn-thr-save").addEventListener("click", saveThresholdsIntoProfile);
     $("btn-ab-image").addEventListener("click", runAbImage);
     $("btn-ab-clip").addEventListener("click", runAbClip);
     $("lab-model").addEventListener("change", function () {

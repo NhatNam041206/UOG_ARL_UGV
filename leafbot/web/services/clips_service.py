@@ -633,6 +633,8 @@ class ClipStore:
         config: dict[str, Any],
         profile_id: str | None,
         pipeline_service: Any,
+        display_mode: Any = None,
+        show_labels: bool = True,
     ) -> dict[str, Any]:
         """Run a validated pipeline config over a clip in a background thread."""
         meta = self._read_meta(clip_id)
@@ -653,6 +655,8 @@ class ClipStore:
         run = {
             "run_id": run_id,
             "profile_id": profile_id,
+            "display_mode": display_mode if display_mode is not None else "passed+uncertain",
+            "show_labels": bool(show_labels),
             "status": "running",
             "frames": 0,
             "error": None,
@@ -665,7 +669,16 @@ class ClipStore:
             self._write_meta(clip_id, meta)
 
         def _work() -> None:
-            self._run_pipeline(clip_id, run_id, cfg, run_dir, pipeline_service, owner)
+            self._run_pipeline(
+                clip_id,
+                run_id,
+                cfg,
+                run_dir,
+                pipeline_service,
+                owner,
+                display_mode=display_mode,
+                show_labels=show_labels,
+            )
 
         thread = threading.Thread(target=_work, name=f"leafbot-lab-run-{run_id}", daemon=True)
         self._run_threads[run_id] = thread
@@ -680,6 +693,9 @@ class ClipStore:
         run_dir: Path,
         pipeline_service: Any,
         owner: str,
+        *,
+        display_mode: Any = None,
+        show_labels: bool = True,
     ) -> None:
         frames = 0
         error: str | None = None
@@ -693,7 +709,9 @@ class ClipStore:
                     jf.write(
                         json.dumps(frame_result_to_record(result), separators=(",", ":")) + "\n"
                     )
-                    overlay = render_overlay(result)
+                    overlay = render_overlay(
+                        result, display_mode=display_mode, show_labels=show_labels
+                    )
                     if writer is None:
                         h, w = overlay.shape[:2]
                         writer = cv2.VideoWriter(

@@ -97,6 +97,8 @@ def apply_live_settings(
     pacing: str = "realtime",
     loop_video: bool = True,
     raw_overlay: bool | None = None,
+    display_mode: str | None = None,
+    show_labels: bool | None = None,
 ) -> dict[str, Any]:
     if pacing not in VALID_PACING:
         raise LabError(422, "pacing must be 'realtime' or 'fast'.")
@@ -124,6 +126,8 @@ def apply_live_settings(
                 loop_video=loop_video,
                 pacing=pacing,
                 raw_overlay=raw_overlay,
+                display_mode=display_mode,
+                show_labels=show_labels,
             )
             return {"applied": "restarted", "restart_fields": restart, "live": live.status()}
         except Exception as exc:  # the detector or source failed to load
@@ -141,7 +145,11 @@ def apply_live_settings(
                     error = f"{error} (restoring the previous session also failed: {exc2})"
             return {"applied": "fallback", "error": error, "live": live.status()}
 
-    if raw_overlay is not None:
-        live.set_raw_overlay(raw_overlay)
+    if display_mode is not None or show_labels is not None or raw_overlay is not None:
+        live.set_display_options(
+            display_mode=display_mode,  # type: ignore[arg-type]
+            show_labels=show_labels,
+            raw_overlay=raw_overlay,
+        )
     live.queue_apply(model_id, candidate)
     return {"applied": "queued", "live": live.status()}

@@ -18,6 +18,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Upload
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
+from leafbot.sinks.overlay import VALID_DISPLAY_MODES, DisplayMode
 from leafbot.web.api.routes import _read_upload_with_limit
 from leafbot.web.services.clips_service import MAX_UPLOAD_BYTES, ClipStore
 from leafbot.web.services.lab_compare import (
@@ -137,6 +138,8 @@ class NegativesRequest(BaseModel):
 class ClipRunRequest(BaseModel):
     profile_id: str | None = None
     config: dict[str, Any] | None = None
+    display_mode: DisplayMode | None = None
+    show_labels: bool = True
 
 
 class LiveSettingsRequest(BaseModel):
@@ -146,6 +149,8 @@ class LiveSettingsRequest(BaseModel):
     pacing: str = "realtime"
     loop_video: bool = True
     raw_overlay: bool | None = None
+    display_mode: DisplayMode | None = None
+    show_labels: bool | None = None
 
 
 class StepRequest(BaseModel):
@@ -153,7 +158,20 @@ class StepRequest(BaseModel):
 
 
 class OverlayModeRequest(BaseModel):
-    raw_overlay: bool = False
+    raw_overlay: bool | None = None
+    display_mode: DisplayMode | None = None
+    show_labels: bool | None = None
+
+
+class ThresholdsUpdateRequest(BaseModel):
+    detector_conf: float | None = Field(default=None, ge=0.0, le=1.0)
+    nms_iou: float | None = Field(default=None, ge=0.0, le=1.0)
+    accept_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    tau_accept: float | None = Field(default=None, ge=0.0, le=1.0)
+    tau_reject: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_hits: int | None = Field(default=None, ge=1, le=20)
+    ema_alpha: float | None = Field(default=None, gt=0.0, le=1.0)
+    guard_enabled: bool | None = None
 
 
 class CompareClipRequest(BaseModel):
@@ -164,6 +182,8 @@ class CompareClipRequest(BaseModel):
     model_b: str | None = None
     max_frames: int = Field(default=DEFAULT_COMPARE_CLIP_MAX_FRAMES, ge=1, le=1000)
     raw_overlay: bool = False
+    display_mode: DisplayMode | None = None
+    show_labels: bool = True
 
 
 def _lab(request: Request) -> LabContext:
@@ -316,6 +336,8 @@ def build_lab_router() -> APIRouter:
                     loop_video=body.loop_video,
                     pacing=body.pacing,
                     raw_overlay=body.raw_overlay,
+                    display_mode=body.display_mode,
+                    show_labels=body.show_labels,
                 )
             except ModelBusyError:
                 raise
@@ -339,6 +361,8 @@ def build_lab_router() -> APIRouter:
                 pacing=body.pacing,
                 loop_video=body.loop_video,
                 raw_overlay=body.raw_overlay,
+                display_mode=body.display_mode,
+                show_labels=body.show_labels,
             )
         )
 
@@ -374,7 +398,103 @@ def build_lab_router() -> APIRouter:
     @router.post("/live/overlay")
     async def lab_live_overlay(request: Request, body: OverlayModeRequest) -> dict[str, Any]:
         live = request.app.state.live_manager
-        return live.set_raw_overlay(body.raw_overlay)  # type: ignore[no-any-return]
+        try:
+            return live.set_display_options(  # type: ignore[no-any-return]
+                display_mode=body.display_mode,
+                show_labels=body.show_labels,
+                raw_overlay=body.raw_overlay,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @router.get("/live/thresholds")
+    async def get_live_thresholds(request: Request) -> dict[str, Any]:
+        live = request.app.state.live_manager
+        lab = _lab(request)
+        active = live.active_config() or (lab.current or {}).get("config") or validate_config({})
+        det = active.get("detector") or {}
+        post = active.get("postprocess") or {}
+        conf = active.get("confidence") or {}
+        guard = active.get("guard") or {}
+        defaults = validate_config({})
+        return {
+            "values": {
+                "detector_conf": det.get("conf"),
+                "nms_iou": post.get("nms_iou"),
+                "accept_threshold": conf.get("accept_threshold"),
+                "tau_accept": guard.get("tau_accept"),
+                "tau_reject": guard.get("tau_reject"),
+                "min_hits": guard.get("min_hits"),
+                "ema_alpha": guard.get("ema_alpha"),
+                "guard_enabled": bool(guard.get("enabled", False)),
+            },
+            "defaults": {
+                "detector_conf": (defaults.get("detector") or {}).get("conf", 0.25),
+                "nms_iou": (defaults.get("postprocess") or {}).get("nms_iou", 0.6),
+                "accept_threshold": (defaults.get("confidence") or {}).get(
+                    "accept_threshold", 0.55
+                ),
+                "tau_accept": (defaults.get("guard") or {}).get("tau_accept", 0.55),
+                "tau_reject": (defaults.get("guard") or {}).get("tau_reject", 0.35),
+                "min_hits": (defaults.get("guard") or {}).get("min_hits", 2),
+                "ema_alpha": (defaults.get("guard") or {}).get("ema_alpha", 0.6),
+            },
+            "display_mode": live.status().get("display_mode", "passed+uncertain"),
+            "show_labels": live.status().get("show_labels", True),
+        }
+
+    @router.post("/live/thresholds")
+    async def post_live_thresholds(
+        request: Request, body: ThresholdsUpdateRequest
+    ) -> dict[str, Any]:
+        live = request.app.state.live_manager
+        lab = _lab(request)
+
+        def _update() -> dict[str, Any]:
+            base = live.active_config() or (lab.current or {}).get("config")
+            if base is None:
+                settings = default_settings(lab, request.app.state.pipeline_service)
+                base = settings.get("config") or validate_config({})
+            merged = dict(base)
+            det = dict(merged.get("detector") or {})
+            post = dict(merged.get("postprocess") or {})
+            conf = dict(merged.get("confidence") or {})
+            guard = dict(merged.get("guard") or {})
+
+            if body.detector_conf is not None:
+                det["conf"] = body.detector_conf
+            if body.nms_iou is not None:
+                post["nms_iou"] = body.nms_iou
+            if body.accept_threshold is not None:
+                conf["accept_threshold"] = body.accept_threshold
+            if body.tau_accept is not None:
+                guard["tau_accept"] = body.tau_accept
+            if body.tau_reject is not None:
+                guard["tau_reject"] = body.tau_reject
+            if body.min_hits is not None:
+                guard["min_hits"] = body.min_hits
+            if body.ema_alpha is not None:
+                guard["ema_alpha"] = body.ema_alpha
+            if body.guard_enabled is not None:
+                guard["enabled"] = body.guard_enabled
+
+            merged["detector"] = det
+            merged["postprocess"] = post
+            merged["confidence"] = conf
+            merged["guard"] = guard
+            canonical = validate_config(merged)
+            res = live.apply_thresholds_live(canonical)
+            if lab.current is not None:
+                lab.current = {**lab.current, "config": canonical}
+            else:
+                lab.current = {
+                    "model_id": live.status().get("model_id") or "",
+                    "source": live.status().get("source") or "camera:0",
+                    "config": canonical,
+                }
+            return {**res, "config": canonical}
+
+        return _live_call(_update)
 
     # ----- A/B compare (profile A vs B on image or clip, sequential) -------------------
     @router.post("/compare/image")
@@ -386,7 +506,14 @@ def build_lab_router() -> APIRouter:
         model_a: Annotated[str | None, Form()] = None,
         model_b: Annotated[str | None, Form()] = None,
         raw_overlay: Annotated[bool, Form()] = False,
+        display_mode: Annotated[str | None, Form()] = None,
+        show_labels: Annotated[bool, Form()] = True,
     ) -> dict[str, Any]:
+        if display_mode is not None and display_mode not in VALID_DISPLAY_MODES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"display_mode must be one of {sorted(VALID_DISPLAY_MODES)}.",
+            )
         data = await _read_upload_with_limit(file, MAX_IMAGE_UPLOAD_BYTES, "Image")
         return _live_call(
             lambda: compare_image_ab(
@@ -398,6 +525,8 @@ def build_lab_router() -> APIRouter:
                 model_a=model_a or None,
                 model_b=model_b or None,
                 raw_overlay=raw_overlay,
+                display_mode=display_mode,  # type: ignore[arg-type]
+                show_labels=show_labels,
             )
         )
 
@@ -414,6 +543,8 @@ def build_lab_router() -> APIRouter:
                 model_b=body.model_b or None,
                 max_frames=body.max_frames,
                 raw_overlay=body.raw_overlay,
+                display_mode=body.display_mode,
+                show_labels=body.show_labels,
             )
         )
 
@@ -576,6 +707,8 @@ def build_lab_router() -> APIRouter:
                 config=minfo["resolved_config"],
                 profile_id=body.profile_id,
                 pipeline_service=request.app.state.pipeline_service,
+                display_mode=body.display_mode,
+                show_labels=body.show_labels,
             )
 
         try:

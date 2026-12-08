@@ -64,7 +64,12 @@ class PostprocessConfig(StrictConfig):
     )
     max_box_px: int | None = Field(default=None, description="Drop boxes larger than this (px).")
     roi_mask: str | None = None
-    nms_iou: float = Field(default=0.6, description="IoU threshold for non-maximum suppression.")
+    nms_iou: float = Field(
+        default=0.6,
+        ge=0.0,
+        le=1.0,
+        description="IoU threshold for non-maximum suppression.",
+    )
 
 
 class TrackerConfig(PluginConfig):
@@ -79,7 +84,10 @@ class ConfidenceConfig(StrictConfig):
 
     calibrator: str | None = None
     accept_threshold: float = Field(
-        default=0.55, description="Calibrated score at or above which a detection is accepted."
+        default=0.55,
+        ge=0.0,
+        le=1.0,
+        description="Calibrated score at or above which a detection is accepted.",
     )
 
 

@@ -7,6 +7,7 @@ import copy
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,11 +15,14 @@ from typing import Any
 
 import cv2
 
+from leafbot.confidence.reject import RejectPolicy, apply_confidence_and_reject
 from leafbot.core.config import PipelineConfig
 from leafbot.core.pipeline import Pipeline
 from leafbot.core.registry import DETECTORS, GUARDS, TRACKERS
+from leafbot.core.types import Detection, Frame, FrameResult
+from leafbot.postprocess.filters import apply_postprocess
 from leafbot.sinks.jsonl import frame_result_to_record
-from leafbot.sinks.overlay import render_overlay, render_raw_vs_guarded_overlay
+from leafbot.sinks.overlay import VALID_DISPLAY_MODES, DisplayMode, render_overlay
 from leafbot.sources.recorder import FrameRecorder
 from leafbot.web.services.lab_store import utc_now_iso
 from leafbot.web.services.pacing import PacedSourceWrapper
@@ -48,13 +52,105 @@ def restart_fields(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     return [f for f in RESTART_FIELDS if _dotted_get(old, f) != _dotted_get(new, f)]
 
 
-def hot_apply_pipeline(pipeline: Pipeline, cfg: PipelineConfig) -> None:
+# Detector fields that can be updated in place without reloading model weights.
+DETECTOR_HOT_PARAMS: frozenset[str] = frozenset({"conf", "iou", "max_det"})
+
+
+def _detector_needs_reload(old_det: dict[str, Any], new_det: dict[str, Any]) -> bool:
+    """Return True if detector changes require reloading weights/session."""
+    old_struct = {k: v for k, v in old_det.items() if k not in DETECTOR_HOT_PARAMS}
+    new_struct = {k: v for k, v in new_det.items() if k not in DETECTOR_HOT_PARAMS}
+    return old_struct != new_struct
+
+
+def compute_score_histogram(scores: list[float] | deque[float]) -> dict[str, Any]:
+    """Compute a cheap 10-bin histogram over calibrated detection scores in [0, 1]."""
+    bins = [0] * 10
+    for s in scores:
+        val = max(0.0, min(1.0, float(s)))
+        idx = min(9, int(val * 10.0))
+        bins[idx] += 1
+    return {
+        "edges": [round(i * 0.1, 1) for i in range(11)],
+        "counts": bins,
+        "total": sum(bins),
+    }
+
+
+def relabel_frame_result(
+    base_result: FrameResult,
+    cfg: PipelineConfig,
+    *,
+    calibrator: Any | None = None,
+) -> FrameResult:
+    """Re-apply decision stages (conf floor, NMS, accept_threshold, guard) on a cached frame."""
+    frame_copy = Frame(
+        image=base_result.frame.image,
+        frame_id=base_result.frame.frame_id,
+        timestamp=base_result.frame.timestamp,
+        session_id=base_result.frame.session_id,
+        camera_id=base_result.frame.camera_id,
+        meta=copy.deepcopy(base_result.frame.meta),
+    )
+    det_conf = getattr(cfg.detector, "conf", None)
+    cloned: list[Detection] = []
+    for d in base_result.detections:
+        if det_conf is not None and float(d.score_raw) < float(det_conf):
+            continue
+        cloned.append(
+            Detection(
+                box_xyxy=d.box_xyxy,
+                score_raw=float(d.score_raw),
+                score_cal=d.score_cal,
+                mask=d.mask,
+                track_id=d.track_id,
+                truncated=d.truncated,
+                status="accepted",
+                reject_reason=None,
+            )
+        )
+
+    dets = apply_postprocess(cloned, frame_copy, cfg.postprocess)
+    policy = RejectPolicy(accept_threshold=float(cfg.confidence.accept_threshold))
+    dets, frame_status, frame_reason = apply_confidence_and_reject(
+        dets,
+        frame_copy,
+        cfg.confidence,
+        calibrator=calibrator,
+        reject_policy=policy,
+        tracker=None,
+    )
+    if cfg.guard.enabled:
+        guard = GUARDS.create(cfg.guard.type, cfg.guard)
+        dets = guard.evaluate(dets, frame_copy)
+
+    return FrameResult(
+        frame=frame_copy,
+        detections=dets,
+        frame_status=frame_status,
+        frame_reject_reason=frame_reason,
+        timings_ms=dict(base_result.timings_ms),
+        backend=base_result.backend,
+        crops=list(base_result.crops),
+    )
+
+
+def hot_apply_pipeline(
+    pipeline: Pipeline,
+    cfg: PipelineConfig,
+    *,
+    update_detector_cfg: bool = True,
+) -> None:
     """Swap the stateful and parameter-only stages of a running pipeline between frames.
 
-    The tracker and guard are rebuilt (their per-track state resets), the reject policy is
-    recomputed, and postprocess/crops/confidence values are read from `cfg` on the next frame.
-    Call only from the thread that runs the pipeline.
+    The tracker and guard are rebuilt (their per-track state resets), detector hot params
+    (`conf`, `iou`, `max_det`) are updated in place without reloading weights when the detector
+    config type matches, the reject policy is recomputed, and postprocess/crops/confidence values
+    are read from `cfg` on the next frame. Call only from the thread that runs the pipeline.
     """
+    if update_detector_cfg and hasattr(pipeline.detector, "cfg"):
+        if type(pipeline.detector.cfg) is type(cfg.detector):
+            pipeline.detector.cfg = cfg.detector
     pipeline.cfg = cfg
     pipeline.tracker = TRACKERS.create(cfg.tracker.type, cfg.tracker)
     pipeline.guard = GUARDS.create(cfg.guard.type, cfg.guard)
@@ -111,12 +207,17 @@ class LiveSessionManager:
         self._frame_seq: int = 0
         self._latest_jpeg: bytes | None = None
         self._latest_result: Any = None
+        self._latest_raw_result: Any = None
         self._latest_payload: dict[str, Any] | None = None
         self._live_fps: float = 0.0
         self._processed_frames: int = 0
         self._dropped_frames: int = 0
         self._pacing: str = "realtime"
+        self._display_mode: DisplayMode = "passed+uncertain"
+        self._show_labels: bool = True
         self._raw_overlay: bool = False
+        self._detector_reload_count: int = 0
+        self._score_history: deque[float] = deque(maxlen=300)
         self._paced_wrapper: PacedSourceWrapper | None = None
 
         # Recording state
@@ -140,6 +241,8 @@ class LiveSessionManager:
         full_config: dict[str, Any] | None = None,
         pacing: str = "realtime",
         raw_overlay: bool | None = None,
+        display_mode: DisplayMode | None = None,
+        show_labels: bool | None = None,
     ) -> dict[str, Any]:
         """Stop any existing live session, unload cached model, and start a new live session.
 
@@ -212,18 +315,27 @@ class LiveSessionManager:
             self._pipeline = pipeline
             self._paced_wrapper = paced_wrapper
             self._pacing = pacing
-            if raw_overlay is not None:
+            if display_mode is not None:
+                self._display_mode = display_mode
+                self._raw_overlay = display_mode == "raw"
+            elif raw_overlay is not None:
                 self._raw_overlay = bool(raw_overlay)
+                self._display_mode = "raw" if self._raw_overlay else "passed+uncertain"
+            if show_labels is not None:
+                self._show_labels = bool(show_labels)
             self._config_dump = cfg.model_dump(mode="json")
             self._pending_apply = None
             self._error = None
             self._frame_seq = 0
             self._latest_jpeg = None
             self._latest_result = None
+            self._latest_raw_result = None
             self._latest_payload = None
             self._live_fps = 0.0
             self._processed_frames = 0
             self._dropped_frames = 0
+            self._detector_reload_count = 0
+            self._score_history.clear()
 
             self._thread = threading.Thread(
                 target=self._run_loop,
@@ -246,6 +358,8 @@ class LiveSessionManager:
         speed_multiplier: float = 1.0,
         pacing: str = "realtime",
         raw_overlay: bool | None = None,
+        display_mode: DisplayMode | None = None,
+        show_labels: bool | None = None,
     ) -> dict[str, Any]:
         """Start a session from a complete validated pipeline config (Web Lab path)."""
         return self.start(
@@ -257,6 +371,8 @@ class LiveSessionManager:
             full_config=full_config,
             pacing=pacing,
             raw_overlay=raw_overlay,
+            display_mode=display_mode,
+            show_labels=show_labels,
         )
 
     def pause(self) -> dict[str, Any]:
@@ -299,23 +415,137 @@ class LiveSessionManager:
                 self._frame_cond.wait(timeout=rem)
         return self.status()
 
-    def _encode_result_jpeg(self, result: Any, *, raw_overlay: bool) -> bytes:
-        overlay = render_raw_vs_guarded_overlay(result) if raw_overlay else render_overlay(result)
+    def _encode_result_jpeg(
+        self,
+        result: Any,
+        *,
+        display_mode: DisplayMode | None = None,
+        show_labels: bool = True,
+    ) -> bytes:
+        mode = display_mode if display_mode is not None else self._display_mode
+        overlay = render_overlay(result, display_mode=mode, show_labels=show_labels)
         ok, encoded = cv2.imencode(".jpg", overlay, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
         return encoded.tobytes() if ok else b""
 
-    def set_raw_overlay(self, enabled: bool) -> dict[str, Any]:
-        """Toggle side-by-side raw-vs-guarded overlay rendering immediately."""
+    def _build_payload_locked(self, result: Any) -> dict[str, Any]:
+        record = frame_result_to_record(result)
+        accept_thr = float(
+            (self._config_dump or {}).get("confidence", {}).get("accept_threshold", 0.55)
+        )
+        would_pass = sum(
+            1
+            for d in result.detections
+            if (d.score_cal if d.score_cal is not None else d.score_raw) >= accept_thr
+        )
+        return {
+            **record,
+            "timings_ms": result.timings_ms,
+            "live_fps": round(self._live_fps, 2),
+            "dropped_frames": self._dropped_frames,
+            "model_id": self._model_id,
+            "recording": self._recorder is not None,
+            "paused": bool(self._paced_wrapper.paused if self._paced_wrapper else False),
+            "display_mode": self._display_mode,
+            "show_labels": self._show_labels,
+            "raw_overlay": self._raw_overlay,
+            "would_pass_at_threshold": would_pass,
+            "accept_threshold": accept_thr,
+            "score_histogram": compute_score_histogram(self._score_history),
+        }
+
+    def set_display_options(
+        self,
+        *,
+        display_mode: DisplayMode | None = None,
+        show_labels: bool | None = None,
+        raw_overlay: bool | None = None,
+    ) -> dict[str, Any]:
+        """Update display filter / labels toggle immediately (including while paused)."""
+        if display_mode is not None and display_mode not in VALID_DISPLAY_MODES:
+            allowed = sorted(VALID_DISPLAY_MODES)
+            raise ValueError(f"Invalid display_mode {display_mode!r}; expected one of {allowed}.")
         with self._frame_cond:
-            self._raw_overlay = bool(enabled)
+            if display_mode is not None:
+                self._display_mode = display_mode
+                self._raw_overlay = display_mode == "raw"
+            elif raw_overlay is not None:
+                self._raw_overlay = bool(raw_overlay)
+                self._display_mode = "raw" if self._raw_overlay else "passed+uncertain"
+            if show_labels is not None:
+                self._show_labels = bool(show_labels)
             latest_result = self._latest_result
             if latest_result is not None:
                 self._latest_jpeg = self._encode_result_jpeg(
-                    latest_result, raw_overlay=self._raw_overlay
+                    latest_result,
+                    display_mode=self._display_mode,
+                    show_labels=self._show_labels,
                 )
+                self._latest_payload = self._build_payload_locked(latest_result)
                 self._frame_seq += 1
                 self._frame_cond.notify_all()
         return self.status()
+
+    def set_raw_overlay(self, enabled: bool) -> dict[str, Any]:
+        """Toggle side-by-side raw-vs-guarded overlay rendering immediately."""
+        return self.set_display_options(raw_overlay=enabled)
+
+    def apply_thresholds_live(self, new_config_dump: dict[str, Any]) -> dict[str, Any]:
+        """Apply validated decision-threshold changes live with 0 model reload & instant relabel."""
+        validated = PipelineConfig.model_validate(new_config_dump)
+        # Validate RejectPolicy & Guard upfront before mutating any live state.
+        RejectPolicy(accept_threshold=float(validated.confidence.accept_threshold))
+        if validated.guard.enabled:
+            GUARDS.create(validated.guard.type, validated.guard)
+        canonical = validated.model_dump(mode="json")
+        relabeled = False
+        counts = {"accepted": 0, "uncertain": 0, "rejected": 0}
+        would_pass = 0
+        payload_to_broadcast: dict[str, Any] | None = None
+
+        with self._frame_cond:
+            cal = (
+                self._pipeline.calibrator if (self._active and self._pipeline is not None) else None
+            )
+            base_result = self._latest_raw_result or self._latest_result
+            updated_res = (
+                relabel_frame_result(base_result, validated, calibrator=cal)
+                if base_result is not None
+                else None
+            )
+
+            # Commit atomically only after validation & relabel succeed.
+            self._config_dump = canonical
+            if self._active and self._pipeline is not None:
+                self._pending_apply = (self._model_id or "", copy.deepcopy(canonical))
+
+            if updated_res is not None:
+                self._latest_result = updated_res
+                self._latest_jpeg = self._encode_result_jpeg(
+                    updated_res,
+                    display_mode=self._display_mode,
+                    show_labels=self._show_labels,
+                )
+                payload_to_broadcast = self._build_payload_locked(updated_res)
+                self._latest_payload = payload_to_broadcast
+                self._frame_seq += 1
+                relabeled = True
+                for d in updated_res.detections:
+                    counts[d.status] = counts.get(d.status, 0) + 1
+                would_pass = int(payload_to_broadcast["would_pass_at_threshold"])
+            self._record_apply(ok=True, message="Decision thresholds applied (no model reload).")
+            self._frame_cond.notify_all()
+
+        if payload_to_broadcast is not None:
+            self._broadcast_ws(payload_to_broadcast)
+
+        return {
+            "relabeled": relabeled,
+            "counts": counts,
+            "would_pass_at_threshold": would_pass,
+            "accept_threshold": float(validated.confidence.accept_threshold),
+            "detector_reload_count": self._detector_reload_count,
+            "live": self.status(),
+        }
 
     def resolve_source(self, source_spec: str) -> str:
         """Return the live source spec for `source_spec` (identity unless a Lab resolver is set)."""
@@ -351,9 +581,10 @@ class LiveSessionManager:
         model_id, config_dump = pending
         new_cfg = PipelineConfig.model_validate(config_dump)
         failure: str | None = None
-        if new_cfg.detector.model_dump() != pipeline.cfg.detector.model_dump() or (
-            model_id != self._model_id
-        ):
+        needs_reload = _detector_needs_reload(
+            pipeline.cfg.detector.model_dump(), new_cfg.detector.model_dump()
+        ) or (bool(model_id) and model_id != self._model_id)
+        if needs_reload:
             try:
                 new_detector = DETECTORS.create(new_cfg.detector.type, new_cfg.detector)
                 new_detector.load(new_cfg.detector.model_dump())
@@ -365,13 +596,20 @@ class LiveSessionManager:
                 pipeline.detector = new_detector
                 with self._frame_cond:
                     self._model_id = model_id
+                    self._detector_reload_count += 1
                 close = getattr(old_detector, "close", None)
                 if callable(close):
                     try:
                         close()
                     except Exception:
                         pass
-        hot_apply_pipeline(pipeline, new_cfg)
+        if failure is not None:
+            # Keep the previous detector config so pipeline.cfg matches the kept detector.
+            kept_dump = copy.deepcopy(config_dump)
+            kept_dump["detector"] = pipeline.cfg.detector.model_dump(mode="json")
+            new_cfg = PipelineConfig.model_validate(kept_dump)
+            config_dump = kept_dump
+        hot_apply_pipeline(pipeline, new_cfg, update_detector_cfg=(failure is None))
         with self._frame_cond:
             self._config_dump = config_dump
             if failure is not None:
@@ -416,10 +654,12 @@ class LiveSessionManager:
                 prev_t = now
 
                 with self._lock:
-                    raw_overlay = self._raw_overlay
-                jpeg_bytes = self._encode_result_jpeg(result, raw_overlay=raw_overlay)
+                    display_mode = self._display_mode
+                    show_labels = self._show_labels
+                jpeg_bytes = self._encode_result_jpeg(
+                    result, display_mode=display_mode, show_labels=show_labels
+                )
 
-                record = frame_result_to_record(result)
                 with self._frame_cond:
                     if self._recorder is not None:
                         try:
@@ -433,20 +673,13 @@ class LiveSessionManager:
                     )
                     self._processed_frames = pipeline.processed_frames
                     self._dropped_frames = pipeline.dropped_frames
-                    payload = {
-                        **record,
-                        "timings_ms": result.timings_ms,
-                        "live_fps": round(self._live_fps, 2),
-                        "dropped_frames": self._dropped_frames,
-                        "model_id": self._model_id,
-                        "recording": self._recorder is not None,
-                        "paused": bool(
-                            self._paced_wrapper.paused if self._paced_wrapper else False
-                        ),
-                        "raw_overlay": self._raw_overlay,
-                    }
-                    self._latest_jpeg = jpeg_bytes
+                    for d in result.detections:
+                        sc = d.score_cal if d.score_cal is not None else d.score_raw
+                        self._score_history.append(float(sc))
+                    self._latest_raw_result = result
                     self._latest_result = result
+                    self._latest_jpeg = jpeg_bytes
+                    payload = self._build_payload_locked(result)
                     self._latest_payload = payload
                     self._frame_seq += 1
                     self._frame_cond.notify_all()
@@ -539,10 +772,19 @@ class LiveSessionManager:
                 "error": self._error,
                 "paused": bool(self._paced_wrapper.paused if self._paced_wrapper else False),
                 "pacing": self._pacing,
+                "display_mode": self._display_mode,
+                "show_labels": self._show_labels,
                 "raw_overlay": self._raw_overlay,
+                "detector_reload_count": self._detector_reload_count,
+                "score_histogram": compute_score_histogram(self._score_history),
                 "latest": self._latest_payload,
                 "last_apply": copy.deepcopy(self._last_apply),
             }
+
+    def latest_jpeg(self) -> bytes | None:
+        """Return the most recently rendered overlay JPEG bytes (or None if idle)."""
+        with self._lock:
+            return self._latest_jpeg
 
     def iter_mjpeg(
         self, *, max_frames: int | None = None, timeout_s: float = 5.0
