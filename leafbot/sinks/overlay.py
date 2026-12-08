@@ -80,6 +80,45 @@ def render_overlay(result: FrameResult) -> np.ndarray:
     return canvas
 
 
+def render_raw_vs_guarded_overlay(result: FrameResult) -> np.ndarray:
+    """Render side-by-side raw detector boxes (left) beside the guarded overlay (right)."""
+    raw_canvas = result.frame.image.copy()
+    raw_count = 0
+    for det in result.detections:
+        raw_count += 1
+        x1, y1, x2, y2 = (int(round(v)) for v in det.box_xyxy)
+        conf = det.score_cal if det.score_cal is not None else det.score_raw
+        color = (235, 200, 0)  # cyan-yellow for all raw detector proposals
+        cv2.rectangle(raw_canvas, (x1, y1), (x2, y2), color, 2)
+        tag = f"RAW {conf:.2f}"
+        if det.reject_reason == "NON_LEAF_GUARD":
+            tag += " [guard-rej]"
+        cv2.putText(
+            raw_canvas,
+            tag,
+            (max(2, x1), max(16, y1 - 6)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.48,
+            color,
+            1,
+            cv2.LINE_AA,
+        )
+    cv2.putText(
+        raw_canvas,
+        f"RAW DETECTOR | BOXES: {raw_count}",
+        (10, 24),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.55,
+        (235, 200, 0),
+        2,
+        cv2.LINE_AA,
+    )
+
+    guarded_canvas = render_overlay(result)
+    divider = np.full((raw_canvas.shape[0], 2, 3), 255, dtype=np.uint8)
+    return np.hstack([raw_canvas, divider, guarded_canvas])
+
+
 @SINKS.register("overlay", config_model=OverlaySinkConfig)
 class OverlaySink:
     """Renders detection overlays (optionally displaying them in an OpenCV window)."""

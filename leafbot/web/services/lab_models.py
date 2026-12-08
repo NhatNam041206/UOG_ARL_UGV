@@ -1,0 +1,310 @@
+"""Model picker data for the Web Lab: formats, sizes and measured numbers per registered model.
+
+Only models that the web app may run (`status == done` and non-empty `val_metrics`) are listed,
+the same rule as `/api/models`. Every number shown comes from a file on disk:
+`bench.json` (FPS, written by `leafbot eval bench`), `val_metrics.json` next to the weights,
+or the registry's `val_metrics`. A missing source is reported as `null`, never estimated.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from leafbot.train.registry import ModelEntry
+from leafbot.web.services.pipeline_service import PipelineService
+
+MODELS_DIR_ENV = "LEAFBOT_MODELS_DIR"
+_DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[3]
+_NO_WEIGHTS_DETECTORS = frozenset({"dummy", "classical_exg"})
+
+_FORMAT_BY_SUFFIX = {
+    ".pt": "pytorch",
+    ".onnx": "onnx",
+    ".engine": "tensorrt",
+    ".xml": "openvino",
+}
+
+_DETECTOR_BY_SUFFIX = {
+    ".pt": "yolo_ultralytics",
+    ".onnx": "onnx",
+    ".engine": "tensorrt",
+    ".xml": "openvino",
+}
+
+
+def resolve_models_dir(
+    models_dir: Path | str | None = None,
+    *,
+    repo_root: Path | None = None,
+) -> Path:
+    """Resolve the models directory (explicit arg > `LEAFBOT_MODELS_DIR` > `models/`)."""
+    if models_dir is not None:
+        return Path(models_dir)
+    env_val = os.environ.get(MODELS_DIR_ENV, "").strip()
+    if env_val:
+        return Path(env_val)
+    return (repo_root if repo_root is not None else _DEFAULT_REPO_ROOT) / "models"
+
+
+def resolve_model_file(
+    raw_path: str | None,
+    *,
+    models_dir: Path,
+    repo_root: Path | None = None,
+) -> tuple[Path | None, bool]:
+    """Resolve a model or calibrator path via `models_dir`, repo root, or direct filesystem path.
+
+    Returns `(resolved_path, exists)`. When a relative path starts with `models/`, the
+    suffix after `models/` is checked inside `models_dir` first so profiles authored against
+    `models/<name>/...` work seamlessly with `LEAFBOT_MODELS_DIR`.
+    """
+    if not raw_path or not str(raw_path).strip():
+        return None, True
+    text = str(raw_path).strip()
+    p = Path(text)
+    candidates: list[Path] = []
+    if p.is_absolute():
+        candidates.append(p)
+    else:
+        norm = text.replace("\\", "/").lstrip("./")
+        if norm.startswith("models/"):
+            rel_in_models = norm[len("models/") :]
+            candidates.append(models_dir / Path(*rel_in_models.split("/")))
+        else:
+            candidates.append(models_dir / p)
+        base_repo = repo_root if repo_root is not None else _DEFAULT_REPO_ROOT
+        candidates.append(base_repo / p)
+        candidates.append(p)
+
+    for cand in candidates:
+        if cand.exists():
+            return cand, True
+    return candidates[0], False
+
+
+def inspect_config_models(
+    config: dict[str, Any],
+    *,
+    models_dir: Path,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Inspect model/calibrator files referenced by `config` and return a resolved copy.
+
+    Never fails schema validation when a weights file is absent; instead reports
+    `model_status = "missing"` and human-readable `missing_files`.
+    """
+    resolved = copy.deepcopy(config)
+    det = resolved.get("detector")
+    conf = resolved.get("confidence")
+    missing: list[str] = []
+    checked_any = False
+
+    if isinstance(det, dict):
+        det_type = str(det.get("type") or "")
+        for field in ("weights", "engine"):
+            raw = det.get(field)
+            if isinstance(raw, str) and raw.strip():
+                checked_any = True
+                target, ok = resolve_model_file(raw, models_dir=models_dir, repo_root=repo_root)
+                if ok and target is not None:
+                    det[field] = str(target)
+                else:
+                    missing.append(
+                        f"detector.{field}: {raw} (model file missing; searched {models_dir})"
+                    )
+        if not checked_any and det_type in _NO_WEIGHTS_DETECTORS:
+            return {
+                "model_status": "not_required",
+                "missing_files": [],
+                "resolved_config": resolved,
+            }
+
+    if isinstance(conf, dict):
+        raw_cal = conf.get("calibrator")
+        if isinstance(raw_cal, str) and raw_cal.strip():
+            checked_any = True
+            target, ok = resolve_model_file(raw_cal, models_dir=models_dir, repo_root=repo_root)
+            if ok and target is not None:
+                conf["calibrator"] = str(target)
+            else:
+                missing.append(
+                    f"confidence.calibrator: {raw_cal} (model file missing; searched {models_dir})"
+                )
+
+    status = "missing" if missing else ("ok" if checked_any else "not_required")
+    return {
+        "model_status": status,
+        "missing_files": missing,
+        "resolved_config": resolved,
+    }
+
+
+def _precision_from_name(name: str) -> str:
+    lowered = name.lower()
+    for token in ("int8", "fp16", "fp32"):
+        if token in lowered:
+            return token
+    return "unknown"
+
+
+def _artifact_rows(paths: list[Path]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for path in paths:
+        if path.is_file():
+            rows.append(
+                {
+                    "format": _FORMAT_BY_SUFFIX.get(path.suffix.lower(), path.suffix.lstrip(".")),
+                    "file": path.name,
+                    "precision": _precision_from_name(path.name),
+                    "size_bytes": path.stat().st_size,
+                }
+            )
+    return rows
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def describe_model(entry: ModelEntry, pipeline_svc: PipelineService) -> dict[str, Any]:
+    """Return one picker row for a registered model."""
+    pt_path = pipeline_svc.resolve_weights_path(entry.weights_pt)
+    onnx_path = pipeline_svc.resolve_weights_path(entry.weights_onnx)
+    candidates: list[Path] = [p for p in (pt_path, onnx_path) if p is not None]
+    if pt_path is not None:
+        candidates.append(pt_path.with_suffix(".engine"))
+    if onnx_path is not None:
+        candidates.append(onnx_path.with_suffix(".engine"))
+    artifacts = _artifact_rows(candidates)
+
+    weights_dir = pt_path.parent if pt_path is not None else None
+    val_file = _read_json(weights_dir / "val_metrics.json") if weights_dir else None
+    bench = _read_json(pipeline_svc.store.eval_run_dir(f"val_{entry.run_id}") / "bench.json")
+
+    map_50 = (val_file or {}).get("map_50", entry.val_metrics.get("map_50"))
+    map_source = "val_metrics.json" if val_file and "map_50" in val_file else "registry"
+    fps = bench.get("fps") if bench else None
+    license_note = entry.license
+    if entry.license.upper().startswith("AGPL"):
+        license_note = f"{entry.license} (copyleft: check before redistributing the app)"
+
+    return {
+        "id": entry.id,
+        "family": entry.family,
+        "run_id": entry.run_id,
+        "artifacts": artifacts,
+        "available_formats": sorted({a["format"] for a in artifacts}),
+        "input_size": entry.imgsz,
+        "size_on_disk_bytes": sum(a["size_bytes"] for a in artifacts),
+        "measured": {
+            "fps": float(fps) if isinstance(fps, (int, float)) else None,
+            "fps_source": "eval bench.json" if fps is not None else None,
+            "map_50": float(map_50) if isinstance(map_50, (int, float)) else None,
+            "map_50_source": map_source if map_50 is not None else None,
+        },
+        "license": license_note,
+        "dataset_version": entry.dataset_version,
+    }
+
+
+def _scan_models_dir(models_dir: Path) -> list[dict[str, Any]]:
+    """Discover local model artifacts under `models_dir` (e.g. `models/yolo26n_512_ov_int8/`)."""
+    if not models_dir.is_dir():
+        return []
+    rows: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for child in sorted(models_dir.iterdir()):
+        if child.name.startswith("."):
+            continue
+        files: list[Path] = []
+        if child.is_dir():
+            for suffix in (".xml", ".onnx", ".pt", ".engine"):
+                files.extend(sorted(child.glob(f"*{suffix}")))
+        elif child.is_file() and child.suffix.lower() in _FORMAT_BY_SUFFIX:
+            files.append(child)
+        if not files:
+            continue
+
+        primary = files[0]
+        fmt = _FORMAT_BY_SUFFIX.get(primary.suffix.lower(), primary.suffix.lstrip("."))
+        det_type = _DETECTOR_BY_SUFFIX.get(primary.suffix.lower(), "onnx")
+        parent_dir = child if child.is_dir() else child.parent
+        metrics = _read_json(parent_dir / "metrics.json") or _read_json(
+            parent_dir / "val_metrics.json"
+        )
+        cal_path = parent_dir / "calibrator.json"
+        model_id = f"local:{child.stem if child.is_file() else child.name}"
+        if model_id in seen_ids:
+            continue
+        seen_ids.add(model_id)
+
+        # Include paired OpenVINO .bin size if primary is .xml
+        total_bytes = sum(f.stat().st_size for f in files if f.is_file())
+        if primary.suffix.lower() == ".xml" and primary.with_suffix(".bin").is_file():
+            total_bytes += primary.with_suffix(".bin").stat().st_size
+
+        fps = (metrics or {}).get("fps") or (metrics or {}).get("mean_fps")
+        map_50 = (metrics or {}).get("map_50") or (metrics or {}).get("mAP50")
+        imgsz = (metrics or {}).get("imgsz")
+        if imgsz is None:
+            for token in (child.name).split("_"):
+                if token.isdigit() and int(token) in (320, 416, 512, 640, 768, 1024):
+                    imgsz = int(token)
+                    break
+
+        rows.append(
+            {
+                "id": model_id,
+                "source": "models_dir",
+                "family": det_type,
+                "detector_type": det_type,
+                "weights": str(primary),
+                "calibrator": str(cal_path) if cal_path.is_file() else None,
+                "run_id": None,
+                "artifacts": _artifact_rows(files),
+                "available_formats": sorted(
+                    {_FORMAT_BY_SUFFIX.get(f.suffix.lower(), f.suffix.lstrip(".")) for f in files}
+                ),
+                "input_size": imgsz,
+                "size_on_disk_bytes": total_bytes,
+                "measured": {
+                    "fps": float(fps) if isinstance(fps, (int, float)) else None,
+                    "fps_source": "metrics.json" if fps is not None else None,
+                    "map_50": float(map_50) if isinstance(map_50, (int, float)) else None,
+                    "map_50_source": "metrics.json" if map_50 is not None else None,
+                },
+                "license": str((metrics or {}).get("license") or "check model README"),
+                "dataset_version": (metrics or {}).get("dataset_version"),
+                "format": fmt,
+                "precision": _precision_from_name(child.name),
+            }
+        )
+    return rows
+
+
+def describe_models(
+    pipeline_svc: PipelineService,
+    *,
+    models_dir: Path | None = None,
+) -> dict[str, Any]:
+    resolved_dir = resolve_models_dir(models_dir)
+    entries = pipeline_svc.list_eligible_models()
+    reg_rows = [{**describe_model(e, pipeline_svc), "source": "registry"} for e in entries]
+    local_rows = _scan_models_dir(resolved_dir)
+    return {
+        "models": reg_rows + local_rows,
+        "default_model_id": pipeline_svc.get_default_model_id(),
+        "active_model_id": pipeline_svc.active_model_id,
+        "models_dir": str(resolved_dir),
+        "models_dir_exists": resolved_dir.is_dir(),
+    }

@@ -129,6 +129,7 @@ _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
     "leafbot.preprocess.denoise",
     "leafbot.preprocess.exg_mask",
     "leafbot.preprocess.compose",
+    "leafbot.preprocess.presets",
     # ROI
     "leafbot.roi.full",
     "leafbot.roi.static",
@@ -138,6 +139,9 @@ _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
     "leafbot.detectors.dummy",
     "leafbot.detectors.classical_exg",
     "leafbot.detectors.ultralytics_det",
+    "leafbot.detectors.onnx_det",
+    "leafbot.detectors.openvino_det",
+    "leafbot.detectors.trt_det",
     "leafbot.detectors.tta",
     "leafbot.detectors.rfdetr_det",
     "leafbot.detectors.mmdet_det",

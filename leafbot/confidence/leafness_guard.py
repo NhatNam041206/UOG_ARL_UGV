@@ -66,14 +66,26 @@ class LeafnessGuardConfig(StrictConfig):
     enabled: bool = False
 
     # Switchable component toggles
-    use_detector_score: bool = True
-    use_box_plausibility: bool = True
-    use_foliar_color: bool = True
-    use_texture_cue: bool = True
-    use_temporal: bool = True
+    use_detector_score: bool = Field(
+        default=True, description="Include the calibrated detector score in the fusion."
+    )
+    use_box_plausibility: bool = Field(
+        default=True, description="Include box area, aspect ratio and border-touch plausibility."
+    )
+    use_foliar_color: bool = Field(
+        default=True, description="Include the soft Lab/HSV foliage colour cue."
+    )
+    use_texture_cue: bool = Field(
+        default=True, description="Include the Laplacian and Sobel texture cue."
+    )
+    use_temporal: bool = Field(
+        default=True, description="Use track hits (min_hits) and a per-track EMA of the score."
+    )
 
     # Working crop size (kept small so 5 boxes stay well under 3 ms on CPU)
-    crop_size: int = Field(default=64, ge=16, le=256)
+    crop_size: int = Field(
+        default=64, ge=16, le=256, description="Side length of the working tile for colour/texture."
+    )
 
     # Box plausibility soft parameters
     min_box_area_ratio: float = Field(default=0.004, ge=0.0, le=1.0)
@@ -96,19 +108,33 @@ class LeafnessGuardConfig(StrictConfig):
     grad_ref: float = Field(default=28.0, ge=0.0)
 
     # Weighted logistic combination parameters (fit on train + negatives dev only)
-    bias: float = -3.0
-    weight_detector: float = 3.0
-    weight_box: float = 1.0
-    weight_color: float = 2.5
-    weight_texture: float = 0.8
+    bias: float = Field(default=-3.0, description="Logistic bias of the fusion.")
+    weight_detector: float = Field(default=3.0, description="Fusion weight of the detector score.")
+    weight_box: float = Field(default=1.0, description="Fusion weight of box plausibility.")
+    weight_color: float = Field(default=2.5, description="Fusion weight of the foliar colour cue.")
+    weight_texture: float = Field(default=0.8, description="Fusion weight of the texture cue.")
 
     # Decision band thresholds
-    tau_reject: float = Field(default=0.35, ge=0.0, le=1.0)
-    tau_accept: float = Field(default=0.55, ge=0.0, le=1.0)
+    tau_reject: float = Field(
+        default=0.35,
+        ge=0.0,
+        le=1.0,
+        description="Score below this is rejected (NON_LEAF_GUARD).",
+    )
+    tau_accept: float = Field(
+        default=0.55,
+        ge=0.0,
+        le=1.0,
+        description="Score below this (and above tau_reject) is uncertain (LOW_LEAFNESS).",
+    )
 
     # Temporal consistency (ByteTrack min_hits + per-track EMA)
-    min_hits: int = Field(default=2, ge=1)
-    ema_alpha: float = Field(default=0.6, gt=0.0, le=1.0)
+    min_hits: int = Field(
+        default=2, ge=1, description="Track hits needed before a box can be accepted."
+    )
+    ema_alpha: float = Field(
+        default=0.6, gt=0.0, le=1.0, description="Smoothing factor of the per-track score EMA."
+    )
 
     @model_validator(mode="after")
     def _validate_thresholds(self) -> LeafnessGuardConfig:

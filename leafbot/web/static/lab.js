@@ -1,0 +1,1249 @@
+/* Web Lab controller: module panel and parameter forms (generated from the capability API),
+   live bar with apply, metrics strip, model picker, profile manager and clip manager. */
+(function () {
+  "use strict";
+
+  const UI = window.LeafbotUI;
+  const API = "/api/lab";
+  const state = {
+    caps: null,
+    models: [],
+    config: null, // working copy of the pipeline config shown in the forms
+    paramEls: [], // [{mod, param, el}] for the parameters currently rendered
+    profiles: [],
+    selectedProfile: null, // {id, version, builtin}
+    clips: [],
+    selectedClip: null,
+    ws: null,
+    statusTimer: null,
+    busy: false,
+    streamOn: false,
+  };
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function el(tag, attrs, text) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const key of Object.keys(attrs)) {
+        if (key === "class") node.className = attrs[key];
+        else node.setAttribute(key, attrs[key]);
+      }
+    }
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function alertBox(msg, isInfo) {
+    UI.showBanner("lab-alert", msg || "", isInfo);
+  }
+
+  function setBusy(flag, label) {
+    state.busy = flag;
+    for (const id of ["lab-start", "lab-apply"]) {
+      const btn = $(id);
+      if (btn) btn.disabled = flag;
+    }
+    $("lab-apply-state").textContent = flag ? label || "Loading..." : "";
+  }
+
+  function jsonOpts(method, body) {
+    return {
+      method: method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    };
+  }
+
+  function formOpts(method, formData) {
+    return { method: method, body: formData };
+  }
+
+  // ----- config helpers -------------------------------------------------------------------
+  function setDotted(obj, dotted, value) {
+    const parts = dotted.split(".");
+    let cursor = obj;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (cursor[parts[i]] === undefined || cursor[parts[i]] === null) cursor[parts[i]] = {};
+      cursor = cursor[parts[i]];
+    }
+    cursor[parts[parts.length - 1]] = value;
+  }
+
+  function getDotted(obj, dotted) {
+    return dotted.split(".").reduce(function (acc, key) {
+      return acc === undefined || acc === null ? undefined : acc[key];
+    }, obj);
+  }
+
+  // Choice key per module: the field that names the plugin in the config.
+  const CHOICE_KEY = { preprocess: "method", roi: "type", detector: "type", tracker: "type", guard: "type" };
+
+  function currentChoice(mod) {
+    const key = CHOICE_KEY[mod.id];
+    if (!key || !state.config) return null;
+    const stage = state.config[mod.id] || {};
+    return stage[key] !== undefined ? stage[key] : mod.choices[0];
+  }
+
+  function paramsFor(mod) {
+    if (mod.params_by_choice && Object.keys(mod.params_by_choice).length) {
+      const choice = currentChoice(mod);
+      return mod.params_by_choice[choice] || [];
+    }
+    return mod.params || [];
+  }
+
+  function defaultsFor(params) {
+    const out = {};
+    for (const p of params) {
+      if (p.default !== undefined && p.default !== null) out[p.name] = p.default;
+    }
+    return out;
+  }
+
+  function inputIdFor(mod, p) {
+    return "p-" + mod.id + "-" + p.name.replace(/[^A-Za-z0-9_]/g, "_");
+  }
+
+  // ----- module panel -----------------------------------------------------------------------
+  function renderModules() {
+    const panel = $("module-panel");
+    panel.innerHTML = "";
+    state.paramEls = [];
+    for (const mod of state.caps.modules) {
+      const card = el("div", { class: "module-card" + (mod.kind === "planned" ? " planned" : "") });
+      card.appendChild(el("h3", null, mod.label + (mod.kind === "planned" ? " (not built)" : "")));
+      if (mod.kind === "planned") {
+        card.appendChild(el("p", { class: "muted" }, mod.reason));
+        panel.appendChild(card);
+        continue;
+      }
+      if (mod.id === "source" || mod.id === "sinks") {
+        card.appendChild(el("p", { class: "muted" }, mod.id === "source"
+          ? "Source is set in the live bar above."
+          : "Output sinks are not used by the Lab live page."));
+        panel.appendChild(card);
+        continue;
+      }
+      const controls = el("div", { class: "controls" });
+      if (mod.toggleable) {
+        const label = el("label", { class: "checkbox-field" });
+        const box = el("input", { id: "tog-" + mod.id, type: "checkbox" });
+        box.checked = Boolean(getDotted(state.config, mod.id + ".enabled"));
+        label.appendChild(box);
+        label.appendChild(document.createTextNode(" Enabled"));
+        controls.appendChild(label);
+      }
+      if (CHOICE_KEY[mod.id] && mod.choices.length) {
+        const field = el("div", { class: "field" });
+        field.appendChild(el("label", { for: "choice-" + mod.id }, "Plugin"));
+        const select = el("select", { id: "choice-" + mod.id });
+        for (const name of mod.choices) {
+          const opt = el("option", { value: name }, name);
+          select.appendChild(opt);
+        }
+        select.value = currentChoice(mod);
+        select.addEventListener("change", function () {
+          onChoiceChange(mod, select.value);
+        });
+        field.appendChild(select);
+        controls.appendChild(field);
+      }
+      if (mod.id === "preprocess" && mod.preset_choices && mod.preset_choices.length) {
+        const pfield = el("div", { class: "field" });
+        pfield.appendChild(el("label", { for: "preprocess-preset-quick" }, "Preset"));
+        const pselect = el("select", { id: "preprocess-preset-quick" });
+        for (const pname of mod.preset_choices) {
+          pselect.appendChild(el("option", { value: pname }, pname));
+        }
+        const curMethod = currentChoice(mod);
+        const curPreset = getDotted(state.config, "preprocess.preset");
+        pselect.value = curMethod === "preset" && curPreset ? String(curPreset) : "none";
+        pselect.addEventListener("change", function () {
+          const chosen = pselect.value;
+          const prev = state.config.preprocess || {};
+          const next = Object.assign({}, defaultsFor(mod.params_by_choice.preset || []), {
+            method: "preset",
+            preset: chosen,
+          });
+          if (chosen === "custom") {
+            next.steps =
+              Array.isArray(prev.steps) && prev.steps.length
+                ? prev.steps
+                : [{ method: "grayworld" }, { method: "clahe_lab" }];
+          } else {
+            next.steps = [];
+          }
+          state.config.preprocess = next;
+          const pluginSel = $("choice-preprocess");
+          if (pluginSel) pluginSel.value = "preset";
+          renderParams(mod);
+        });
+        pfield.appendChild(pselect);
+        controls.appendChild(pfield);
+      }
+      card.appendChild(controls);
+      const grid = el("div", { class: "param-grid", id: "params-" + mod.id });
+      card.appendChild(grid);
+      panel.appendChild(card);
+      renderParams(mod);
+    }
+  }
+
+  function renderParams(mod) {
+    const grid = $("params-" + mod.id);
+    if (!grid) return;
+    grid.innerHTML = "";
+    state.paramEls = state.paramEls.filter(function (entry) {
+      return entry.mod.id !== mod.id;
+    });
+    for (const p of paramsFor(mod)) {
+      const current = getDotted(state.config, mod.id + "." + p.name);
+      const value = current !== undefined ? current : p.default;
+      const field = el("div", { class: "field" });
+      const id = inputIdFor(mod, p);
+      const label = el("label", { for: id }, p.name + (p.nullable ? " (optional)" : ""));
+      field.appendChild(label);
+      let input;
+      if (p.enum) {
+        input = el("select", { id: id });
+        for (const opt of p.enum) input.appendChild(el("option", { value: String(opt) }, String(opt)));
+        input.value = value === null || value === undefined ? "" : String(value);
+      } else if (p.type === "boolean") {
+        input = el("input", { id: id, type: "checkbox" });
+        input.checked = Boolean(value);
+      } else if (p.type === "number" || p.type === "integer") {
+        input = el("input", { id: id, type: "number", step: p.type === "integer" ? "1" : "any" });
+        if (p.minimum !== undefined) input.setAttribute("min", String(p.minimum));
+        if (p.maximum !== undefined) input.setAttribute("max", String(p.maximum));
+        input.value = value === null || value === undefined ? "" : String(value);
+      } else if (p.type === "string") {
+        input = el("input", { id: id, type: "text" });
+        input.value = value === null || value === undefined ? "" : String(value);
+      } else if (p.type === "list") {
+        input = el("input", { id: id, type: "text" });
+        input.value = JSON.stringify(Array.isArray(value) ? value : []);
+      } else {
+        input = el("input", { id: id, type: "text", readonly: "readonly" });
+        input.value = JSON.stringify(value === undefined ? null : value);
+      }
+      field.appendChild(input);
+      if (p.help) field.appendChild(el("div", { class: "param-help" }, p.help));
+      grid.appendChild(field);
+      state.paramEls.push({ mod: mod, param: p, el: input });
+    }
+  }
+
+  function onChoiceChange(mod, choice) {
+    const key = CHOICE_KEY[mod.id];
+    const previous = state.config[mod.id] || {};
+    const next = { [key]: choice };
+    if (previous.enabled !== undefined) next.enabled = previous.enabled;
+    Object.assign(next, defaultsFor(mod.params_by_choice[choice] || []));
+    state.config[mod.id] = next;
+    renderParams(mod);
+  }
+
+  function readParam(entry) {
+    const p = entry.param;
+    const el = entry.el;
+    if (p.enum) return el.value === "" && p.nullable ? null : el.value;
+    if (p.type === "boolean") return el.checked;
+    if (p.type === "number" || p.type === "integer") {
+      if (el.value.trim() === "") {
+        if (p.nullable) return null;
+        throw new Error(p.name + " needs a number.");
+      }
+      const num = p.type === "integer" ? parseInt(el.value, 10) : parseFloat(el.value);
+      if (Number.isNaN(num)) throw new Error(p.name + " is not a valid number.");
+      return num;
+    }
+    if (p.type === "string") {
+      const text = el.value;
+      if (text === "" && p.nullable) return null;
+      return text;
+    }
+    if (p.type === "list") {
+      const raw = el.value.trim();
+      if (!raw) return [];
+      try {
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) throw new Error("must be a JSON list");
+        return parsed;
+      } catch (err) {
+        throw new Error(p.name + " must be a JSON list (" + err.message + ").");
+      }
+    }
+    return getDotted(state.config, entry.mod.id + "." + p.name);
+  }
+
+  function collectConfig() {
+    const cfg = JSON.parse(JSON.stringify(state.config || {}));
+    for (const mod of state.caps.modules) {
+      if (mod.kind !== "stage" || mod.id === "source" || mod.id === "sinks") continue;
+      if (mod.toggleable) {
+        const box = $("tog-" + mod.id);
+        if (box) setDotted(cfg, mod.id + ".enabled", box.checked);
+      }
+      if (CHOICE_KEY[mod.id]) {
+        const select = $("choice-" + mod.id);
+        if (select) setDotted(cfg, mod.id + "." + CHOICE_KEY[mod.id], select.value);
+      }
+    }
+    for (const entry of state.paramEls) {
+      setDotted(cfg, entry.mod.id + "." + entry.param.name, readParam(entry));
+    }
+    return cfg;
+  }
+
+  function reloadFormFrom(config) {
+    state.config = JSON.parse(JSON.stringify(config || {}));
+    if (!state.caps) return;
+    renderModules();
+  }
+
+  // ----- models ------------------------------------------------------------------------------
+  async function loadModels() {
+    const data = await UI.apiJson(API + "/models");
+    state.models = data.models || [];
+    const select = $("lab-model");
+    select.innerHTML = "";
+    for (const m of state.models) {
+      select.appendChild(el("option", { value: m.id }, m.id + " [" + m.family + "]"));
+    }
+    if (state.models.length === 0) {
+      select.appendChild(el("option", { value: "" }, "-- no eligible model --"));
+    }
+    if (data.default_model_id) select.value = data.default_model_id;
+    for (const abId of ["ab-model-a", "ab-model-b"]) {
+      const abSel = $(abId);
+      if (!abSel) continue;
+      const prev = abSel.value;
+      abSel.innerHTML = "";
+      abSel.appendChild(el("option", { value: "" }, "(from profile)"));
+      for (const m of state.models) {
+        abSel.appendChild(el("option", { value: m.id }, m.id + " [" + m.family + "]"));
+      }
+      if (prev) abSel.value = prev;
+    }
+    renderModelRows(data);
+  }
+
+  function fmtBytes(n) {
+    if (!n) return "0 B";
+    if (n > 1e9) return (n / 1e9).toFixed(2) + " GB";
+    if (n > 1e6) return (n / 1e6).toFixed(1) + " MB";
+    return (n / 1e3).toFixed(0) + " kB";
+  }
+
+  function renderModelRows(data) {
+    const body = $("model-rows");
+    body.innerHTML = "";
+    if (!state.models.length) {
+      body.appendChild(el("tr", null)).appendChild(el("td", { colspan: "8", class: "muted" }, "No eligible models. Run models sync first."));
+      return;
+    }
+    for (const m of state.models) {
+      const tr = el("tr", { class: m.id === $("lab-model").value ? "selected" : "" });
+      tr.appendChild(el("td", { class: "mono" }, m.id));
+      tr.appendChild(el("td", null, m.available_formats.join(", ") || "-"));
+      tr.appendChild(el("td", null, m.input_size + " px"));
+      tr.appendChild(el("td", null, fmtBytes(m.size_on_disk_bytes)));
+      tr.appendChild(el("td", null, m.measured.fps !== null ? m.measured.fps.toFixed(1) : "not measured"));
+      tr.appendChild(el("td", null, m.measured.map_50 !== null ? m.measured.map_50.toFixed(3) : "not measured"));
+      tr.appendChild(el("td", null, m.license));
+      const btn = el("button", { type: "button", class: "secondary" }, "Use");
+      btn.addEventListener("click", function () {
+        $("lab-model").value = m.id;
+        renderModelRows(data);
+        if (state.statusActive) applyNow();
+      });
+      tr.appendChild(el("td", null)).appendChild(btn);
+      body.appendChild(tr);
+    }
+  }
+
+  // ----- live bar ----------------------------------------------------------------------------
+  function liveBody() {
+    return {
+      source: $("lab-source").value.trim(),
+      model_id: $("lab-model").value || null,
+      config: collectConfig(),
+      pacing: $("lab-pacing").value,
+      loop_video: $("lab-loop").checked,
+      raw_overlay: $("lab-raw").checked,
+    };
+  }
+
+  function showFormErrors(message) {
+    const box = $("lab-form-errors");
+    if (!message) {
+      box.classList.add("hidden");
+      box.textContent = "";
+      return;
+    }
+    box.textContent = message;
+    box.classList.remove("hidden");
+  }
+
+  function connectWs() {
+    if (state.ws) {
+      state.ws.close();
+      state.ws = null;
+    }
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    state.ws = new WebSocket(proto + "//" + window.location.host + "/ws/live");
+    state.ws.onmessage = function (ev) {
+      let msg = null;
+      try {
+        msg = JSON.parse(ev.data);
+      } catch (_err) {
+        return;
+      }
+      if (!msg || msg.type === "heartbeat") return;
+      state.lastPayload = msg;
+      renderMetrics(msg);
+    };
+  }
+
+  function renderMetrics(payload) {
+    $("m-fps").textContent = Number(payload.live_fps || 0).toFixed(1);
+    $("m-drop").textContent = String(payload.dropped_frames || 0);
+    const leaves = payload.leaves || [];
+    const counts = { accepted: 0, uncertain: 0, rejected: 0 };
+    const reasons = {};
+    for (const leaf of leaves) {
+      const status = leaf.status || "accepted";
+      counts[status] = (counts[status] || 0) + 1;
+      if (leaf.reason) reasons[leaf.reason] = (reasons[leaf.reason] || 0) + 1;
+    }
+    $("m-acc").textContent = String(counts.accepted);
+    $("m-unc").textContent = String(counts.uncertain);
+    $("m-rej").textContent = String(counts.rejected);
+    $("m-reasons").textContent = Object.keys(reasons).length
+      ? "Rejection reasons: " + Object.keys(reasons).map(function (k) { return k + " x" + reasons[k]; }).join(", ")
+      : "";
+    const timings = payload.timings_ms || {};
+    const stageBody = $("m-stages");
+    const keys = Object.keys(timings);
+    if (keys.length) {
+      stageBody.innerHTML = keys.map(function (k) {
+        return "<tr><td>" + UI.escapeHtml(k) + '</td><td class="mono">' + Number(timings[k]).toFixed(2) + "</td></tr>";
+      }).join("");
+    }
+    const raw = $("lab-raw").checked;
+    const shown = raw ? leaves : leaves.filter(function (leaf) { return leaf.status !== "rejected"; });
+    UI.renderLeafRows($("m-leaves"), shown);
+  }
+
+  async function pollStatus() {
+    try {
+      const st = await UI.apiJson(API + "/live/status");
+      state.statusActive = Boolean(st.active);
+      const isPaused = Boolean(st.paused);
+      const pauseBtn = $("lab-pause");
+      const resumeBtn = $("lab-resume");
+      if (pauseBtn && resumeBtn) {
+        pauseBtn.classList.toggle("hidden", isPaused);
+        resumeBtn.classList.toggle("hidden", !isPaused);
+      }
+      const text = st.active
+        ? (isPaused ? "Paused: " : "Running: ") + (st.model_id || "?") + " on " + (st.source || "?") +
+          " (" + (st.pacing || "realtime") + ", frames=" + (st.processed_frames || 0) + ")" +
+          (st.last_apply ? " | last apply: " + st.last_apply.message : "")
+        : "Stopped.";
+      if (!state.busy) $("lab-apply-state").textContent = text;
+      if (st.last_apply && st.last_apply.ok === false) alertBox(st.last_apply.message);
+      if (!st.active && state.streamOn) {
+        stopStream();
+      }
+    } catch (_err) {
+      /* transient */
+    }
+  }
+
+  function startStream() {
+    state.streamOn = true;
+    const img = $("lab-stream");
+    img.src = "/api/live/stream.mjpg?t=" + Date.now();
+    img.classList.remove("hidden");
+    $("lab-placeholder").classList.add("hidden");
+  }
+
+  function stopStream() {
+    state.streamOn = false;
+    const img = $("lab-stream");
+    img.removeAttribute("src");
+    img.classList.add("hidden");
+    $("lab-placeholder").classList.remove("hidden");
+  }
+
+  async function startLive() {
+    alertBox("");
+    showFormErrors("");
+    setBusy(true, "Loading model...");
+    try {
+      await UI.apiJson(API + "/live/start", jsonOpts("POST", liveBody()));
+      state.lastPayload = null;
+      startStream();
+      connectWs();
+      state.statusActive = true;
+    } catch (err) {
+      showFormErrors(err.message);
+      alertBox(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyNow() {
+    alertBox("");
+    showFormErrors("");
+    setBusy(true, "Applying...");
+    try {
+      const res = await UI.apiJson(API + "/live/apply", jsonOpts("POST", liveBody()));
+      if (res.applied === "fallback") {
+        alertBox("Apply failed, previous session restored: " + res.error);
+      } else if (res.applied === "stored") {
+        $("lab-apply-state").textContent = "Not running: settings stored for the next Start.";
+      } else {
+        $("lab-apply-state").textContent = "Applied (" + res.applied + ")" +
+          (res.restart_fields && res.restart_fields.length ? ": restarted for " + res.restart_fields.join(", ") : "");
+      }
+      if (res.live && res.live.active && !state.streamOn) {
+        startStream();
+        connectWs();
+      }
+    } catch (err) {
+      showFormErrors(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function stopLive() {
+    alertBox("");
+    try {
+      await UI.apiJson(API + "/live/stop", { method: "POST" });
+      stopStream();
+      if (state.ws) {
+        state.ws.close();
+        state.ws = null;
+      }
+      state.statusActive = false;
+      $("lab-apply-state").textContent = "Stopped.";
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function pauseLive() {
+    alertBox("");
+    try {
+      await UI.apiJson(API + "/live/pause", { method: "POST" });
+      await pollStatus();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function resumeLive() {
+    alertBox("");
+    try {
+      await UI.apiJson(API + "/live/resume", { method: "POST" });
+      await pollStatus();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function stepLive() {
+    alertBox("");
+    try {
+      const st = await UI.apiJson(API + "/live/step", jsonOpts("POST", { steps: 1 }));
+      if (st.latest) {
+        state.lastPayload = st.latest;
+        renderMetrics(st.latest);
+      }
+      await pollStatus();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function toggleRawOverlay() {
+    const raw = $("lab-raw").checked;
+    if (state.lastPayload) renderMetrics(state.lastPayload);
+    try {
+      await UI.apiJson(API + "/live/overlay", jsonOpts("POST", { raw_overlay: raw }));
+      if (state.streamOn) {
+        $("lab-stream").src = "/api/live/stream.mjpg?t=" + Date.now();
+      }
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  // ----- A/B compare -------------------------------------------------------------------------
+  function renderAbSide(title, side) {
+    const box = el("div", { class: "ab-side" });
+    box.appendChild(el("h3", null, title + ": " + side.profile_name));
+    box.appendChild(
+      el(
+        "p",
+        { class: "muted mono" },
+        "model=" + (side.model_id || side.detector_type) + " | guard=" + (side.guard_enabled ? "on" : "off")
+      )
+    );
+    if (side.video_url) {
+      const vid = el("video", { controls: "controls", src: side.video_url, class: "ab-media" });
+      box.appendChild(vid);
+    } else if (side.overlay_url) {
+      box.appendChild(el("img", { src: side.overlay_url, alt: title, class: "ab-media" }));
+    }
+    const m = side.metrics || {};
+    const strip = el("div", { class: "metrics" });
+    const stats = [
+      ["FPS", Number(m.fps || 0).toFixed(1)],
+      ["ms", Number(m.total_ms || 0).toFixed(1)],
+      ["Acc", String(m.accepted || 0)],
+      ["Unc", String(m.uncertain || 0)],
+      ["Rej", String(m.rejected || 0)],
+    ];
+    for (const pair of stats) {
+      const sb = el("div", { class: "stat-box" });
+      sb.appendChild(el("div", { class: "stat-label" }, pair[0]));
+      sb.appendChild(el("div", { class: "stat-value" }, pair[1]));
+      strip.appendChild(sb);
+    }
+    box.appendChild(strip);
+    const reasons = m.reject_reasons || {};
+    const rKeys = Object.keys(reasons);
+    if (rKeys.length) {
+      box.appendChild(
+        el(
+          "p",
+          { class: "muted" },
+          "Reasons: " + rKeys.map(function (k) { return k + " x" + reasons[k]; }).join(", ")
+        )
+      );
+    }
+    return box;
+  }
+
+  function renderAbResults(res) {
+    const container = $("ab-results");
+    container.innerHTML = "";
+    container.appendChild(renderAbSide("Side A", res.left));
+    container.appendChild(renderAbSide("Side B", res.right));
+    container.classList.remove("hidden");
+  }
+
+  async function runAbImage() {
+    alertBox("");
+    const file = $("ab-image").files[0];
+    if (!file) return alertBox("Choose an image file for A/B compare.");
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("profile_a", $("ab-profile-a").value);
+    fd.append("profile_b", $("ab-profile-b").value);
+    if ($("ab-model-a").value) fd.append("model_a", $("ab-model-a").value);
+    if ($("ab-model-b").value) fd.append("model_b", $("ab-model-b").value);
+    fd.append("raw_overlay", $("lab-raw").checked ? "true" : "false");
+    $("ab-state").textContent = "Running Side A then Side B sequentially...";
+    try {
+      const res = await UI.apiJson(API + "/compare/image", formOpts("POST", fd));
+      renderAbResults(res);
+      $("ab-state").textContent = "Done (sequential A/B on image).";
+    } catch (err) {
+      $("ab-state").textContent = "";
+      alertBox(err.message);
+    }
+  }
+
+  async function runAbClip() {
+    alertBox("");
+    const clipId = $("ab-clip").value;
+    if (!clipId) return alertBox("Choose a stored clip for A/B compare.");
+    const body = {
+      clip_id: clipId,
+      profile_a: $("ab-profile-a").value,
+      profile_b: $("ab-profile-b").value,
+      model_a: $("ab-model-a").value || null,
+      model_b: $("ab-model-b").value || null,
+      raw_overlay: $("lab-raw").checked,
+    };
+    $("ab-state").textContent = "Running Side A then Side B sequentially on clip...";
+    try {
+      const res = await UI.apiJson(API + "/compare/clip", jsonOpts("POST", body));
+      renderAbResults(res);
+      $("ab-state").textContent = "Done (sequential A/B on clip).";
+    } catch (err) {
+      $("ab-state").textContent = "";
+      alertBox(err.message);
+    }
+  }
+
+  // ----- profiles ----------------------------------------------------------------------------
+  async function loadProfiles() {
+    const q = $("profile-q").value.trim();
+    const data = await UI.apiJson(API + "/profiles" + (q ? "?q=" + encodeURIComponent(q) : ""));
+    state.profiles = data.profiles || [];
+    const body = $("profile-rows");
+    body.innerHTML = "";
+    for (const p of state.profiles) {
+      const tr = el("tr", { class: state.selectedProfile && state.selectedProfile.id === p.id ? "selected" : "" });
+      const link = el("a", { href: "#" }, p.name + (p.id === data.default_id ? " (startup default)" : ""));
+      link.addEventListener("click", function (ev) {
+        ev.preventDefault();
+        selectProfile(p.id);
+      });
+      tr.appendChild(el("td", null)).appendChild(link);
+      tr.appendChild(el("td", null, (p.tags || []).join(", ")));
+      const kind = p.builtin ? (p.valid ? "built-in" : "built-in (invalid)") : "user";
+      tr.appendChild(el("td", null, kind));
+      const mStatus = p.model_status === "missing" ? "model file missing" : (p.model_status || "ok");
+      tr.appendChild(
+        el("td", { class: p.model_status === "missing" ? "badge-missing" : "muted" }, mStatus)
+      );
+      body.appendChild(tr);
+    }
+    for (const id of ["diff-a", "diff-b", "ab-profile-a", "ab-profile-b"]) {
+      const select = $(id);
+      if (!select) continue;
+      const previous = select.value;
+      select.innerHTML = "";
+      for (const p of state.profiles) select.appendChild(el("option", { value: p.id }, p.name));
+      if (previous) select.value = previous;
+    }
+  }
+
+  async function selectProfile(id) {
+    alertBox("");
+    try {
+      const p = await UI.apiJson(API + "/profiles/" + encodeURIComponent(id));
+      state.selectedProfile = { id: p.id, version: p.version, builtin: p.builtin, valid: p.valid };
+      if (!p.valid) {
+        alertBox("Built-in profile is not valid: " + p.error);
+        return;
+      }
+      reloadFormFrom(p.config);
+      if (p.model_id && state.models.some(function (m) { return m.id === p.model_id; })) {
+        $("lab-model").value = p.model_id;
+      }
+      $("profile-name").value = p.builtin ? "" : p.name;
+      $("profile-notes").value = p.notes || "";
+      $("profile-tags").value = (p.tags || []).join(", ");
+      $("profile-detail").textContent =
+        "Loaded '" +
+        p.name +
+        "'" +
+        (p.builtin ? " (read-only: duplicate to edit)" : "") +
+        (p.model_status === "missing" ? " — WARNING: model file missing (" + (p.missing_files || []).join("; ") + ")" : "");
+      $("btn-profile-export").setAttribute("href", API + "/profiles/" + encodeURIComponent(p.id) + "/export");
+      await loadProfiles();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  function tagList() {
+    return $("profile-tags").value.split(",").map(function (t) { return t.trim(); }).filter(Boolean);
+  }
+
+  async function saveNewProfile() {
+    alertBox("");
+    try {
+      const body = {
+        name: $("profile-name").value.trim(),
+        notes: $("profile-notes").value,
+        tags: tagList(),
+        config: collectConfig(),
+        model_id: $("lab-model").value || null,
+      };
+      const created = await UI.apiJson(API + "/profiles", jsonOpts("POST", body));
+      await selectProfile(created.id);
+      alertBox("Saved profile '" + created.name + "'.", true);
+    } catch (err) {
+      showFormErrors(err.message);
+      alertBox(err.message);
+    }
+  }
+
+  async function updateProfile() {
+    alertBox("");
+    const sel = state.selectedProfile;
+    if (!sel || sel.builtin) {
+      alertBox("Select a user profile first (built-in profiles are read-only).");
+      return;
+    }
+    try {
+      const body = {
+        base_version: sel.version,
+        name: $("profile-name").value.trim(),
+        notes: $("profile-notes").value,
+        tags: tagList(),
+        config: collectConfig(),
+        model_id: $("lab-model").value || null,
+      };
+      const updated = await UI.apiJson(API + "/profiles/" + encodeURIComponent(sel.id), jsonOpts("PUT", body));
+      state.selectedProfile = { id: updated.id, version: updated.version, builtin: false, valid: true };
+      alertBox("Profile updated.", true);
+      await loadProfiles();
+    } catch (err) {
+      showFormErrors(err.message);
+      alertBox(err.message);
+    }
+  }
+
+  async function duplicateProfile() {
+    const sel = state.selectedProfile;
+    if (!sel) return alertBox("Select a profile first.");
+    try {
+      const dup = await UI.apiJson(API + "/profiles/" + encodeURIComponent(sel.id) + "/duplicate", jsonOpts("POST", {}));
+      await selectProfile(dup.id);
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function deleteProfile() {
+    const sel = state.selectedProfile;
+    if (!sel || sel.builtin) return alertBox("Only user profiles can be deleted.");
+    if (!window.confirm("Move this profile to the trash? You can undo until the next delete.")) return;
+    try {
+      const res = await UI.apiJson(API + "/profiles/" + encodeURIComponent(sel.id) + "?confirm=true", { method: "DELETE" });
+      state.lastProfileTrash = res.trash_id;
+      $("btn-profile-undo").classList.remove("hidden");
+      state.selectedProfile = null;
+      alertBox("Moved to trash. Use 'Undo delete' to restore.", true);
+      await loadProfiles();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function undoProfileDelete() {
+    if (!state.lastProfileTrash) return;
+    try {
+      const restored = await UI.apiJson(API + "/profiles/trash/" + encodeURIComponent(state.lastProfileTrash) + "/restore", { method: "POST" });
+      state.lastProfileTrash = null;
+      $("btn-profile-undo").classList.add("hidden");
+      await loadProfiles();
+      await selectProfile(restored.id);
+      alertBox("Restored.", true);
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function setDefaultProfile() {
+    const sel = state.selectedProfile;
+    if (!sel) return alertBox("Select a profile first.");
+    try {
+      await UI.apiJson(API + "/profiles/default", jsonOpts("POST", { id: sel.id }));
+      await loadProfiles();
+      alertBox("Startup default set.", true);
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function importProfile(ev) {
+    ev.preventDefault();
+    const file = $("profile-import-file").files[0];
+    if (!file) return alertBox("Choose a YAML file first.");
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const created = await UI.apiJson(API + "/profiles/import", formOpts("POST", fd));
+      await selectProfile(created.id);
+      alertBox("Imported '" + created.name + "'.", true);
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function diffProfiles() {
+    const a = $("diff-a").value;
+    const b = $("diff-b").value;
+    if (!a || !b) return alertBox("Choose two profiles to compare.");
+    try {
+      const res = await UI.apiJson(API + "/profiles/diff?a=" + encodeURIComponent(a) + "&b=" + encodeURIComponent(b));
+      const table = $("diff-table");
+      const body = table.querySelector("tbody");
+      body.innerHTML = "";
+      if (res.identical) {
+        body.appendChild(el("tr", null)).appendChild(el("td", { colspan: "3", class: "muted" }, "Identical."));
+      }
+      for (const row of res.changes) {
+        const tr = el("tr", null);
+        tr.appendChild(el("td", { class: "mono" }, row.path));
+        tr.appendChild(el("td", { class: "mono" }, JSON.stringify(row.a)));
+        tr.appendChild(el("td", { class: "mono" }, JSON.stringify(row.b)));
+        body.appendChild(tr);
+      }
+      table.classList.remove("hidden");
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  // ----- storage and clips ------------------------------------------------------------------
+  async function loadStorage() {
+    const st = await UI.apiJson(API + "/storage");
+    const pct = Math.min(100, st.percent || 0);
+    const bar = $("storage-bar");
+    bar.style.width = pct + "%";
+    bar.classList.toggle("warn", pct >= 80 && pct < 100);
+    bar.classList.toggle("full", pct >= 100);
+    $("storage-text").textContent = fmtBytes(st.used_bytes) + " of " + fmtBytes(st.quota_bytes) + " used. " + st.privacy;
+    $("quota-gb").value = (st.quota_bytes / 1024 ** 3).toFixed(2);
+  }
+
+  async function setQuota() {
+    const gb = parseFloat($("quota-gb").value);
+    if (!(gb > 0)) return alertBox("Quota must be a positive number of GB.");
+    try {
+      await UI.apiJson(API + "/storage/quota", jsonOpts("PUT", { quota_gb: gb }));
+      await loadStorage();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function loadClips() {
+    const data = await UI.apiJson(API + "/clips");
+    state.clips = data.clips || [];
+    const body = $("clip-rows");
+    body.innerHTML = "";
+    if (!state.clips.length) {
+      body.appendChild(el("tr", null)).appendChild(el("td", { colspan: "8", class: "muted" }, "No clips yet."));
+    }
+    for (const c of state.clips) {
+      const tr = el("tr", { class: state.selectedClip && state.selectedClip.id === c.id ? "selected" : "" });
+      const thumb = el("img", { class: "clip-thumb", alt: "", src: API + "/clips/" + encodeURIComponent(c.id) + "/thumbnail" });
+      tr.appendChild(el("td", null)).appendChild(thumb);
+      const link = el("a", { href: "#" }, c.name);
+      link.addEventListener("click", function (ev) {
+        ev.preventDefault();
+        selectClip(c.id);
+      });
+      tr.appendChild(el("td", null)).appendChild(link);
+      tr.appendChild(el("td", null, c.duration_s !== null && c.duration_s !== undefined ? c.duration_s.toFixed(1) + " s" : "-"));
+      tr.appendChild(el("td", null, c.fps ? Number(c.fps).toFixed(1) : "-"));
+      tr.appendChild(el("td", null, c.width ? c.width + "x" + c.height : "-"));
+      tr.appendChild(el("td", null, c.frames || 0));
+      tr.appendChild(el("td", null, fmtBytes(c.size_bytes)));
+      tr.appendChild(el("td", null, c.source));
+      body.appendChild(tr);
+    }
+    const abClip = $("ab-clip");
+    if (abClip) {
+      const prev = abClip.value;
+      abClip.innerHTML = "";
+      if (!state.clips.length) {
+        abClip.appendChild(el("option", { value: "" }, "-- no clips --"));
+      } else {
+        for (const c of state.clips) {
+          abClip.appendChild(el("option", { value: c.id }, c.name + " (" + c.frames + "f)"));
+        }
+      }
+      if (prev) abClip.value = prev;
+    }
+  }
+
+  async function selectClip(id) {
+    alertBox("");
+    try {
+      const meta = await UI.apiJson(API + "/clips/" + encodeURIComponent(id));
+      state.selectedClip = meta;
+      renderClipDetail(meta);
+      await loadClips();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  function renderClipDetail(meta) {
+    const box = $("clip-detail");
+    box.innerHTML = "";
+    box.classList.remove("hidden");
+    const cid = encodeURIComponent(meta.id);
+    box.appendChild(el("h3", null, meta.name + " (" + meta.source + ")"));
+    box.appendChild(el("p", { class: "muted" }, "Frames: " + meta.frames + ", fps: " + meta.fps + " (" + (meta.fps_source || "file") + "), " + (meta.width || "?") + "x" + (meta.height || "?") + ". Negatives marked: " + (meta.negative_frames || []).length + "."));
+
+    const row = el("div", { class: "controls" });
+    const nameIn = el("input", { type: "text", id: "cd-name", value: meta.name });
+    const notesIn = el("input", { type: "text", id: "cd-notes", value: meta.notes || "" });
+    const tagsIn = el("input", { type: "text", id: "cd-tags", value: (meta.tags || []).join(", ") });
+    row.appendChild(el("div", { class: "field" })).appendChild(el("label", { for: "cd-name" }, "Name"));
+    row.lastChild.appendChild(nameIn);
+    row.appendChild(el("div", { class: "field" })).appendChild(el("label", { for: "cd-notes" }, "Notes"));
+    row.lastChild.appendChild(notesIn);
+    row.appendChild(el("div", { class: "field" })).appendChild(el("label", { for: "cd-tags" }, "Tags"));
+    row.lastChild.appendChild(tagsIn);
+    box.appendChild(row);
+    const actions = el("div", { class: "controls" });
+    actions.appendChild(button("Save details", function () {
+      const tags = tagsIn.value.split(",").map(function (t) { return t.trim(); }).filter(Boolean);
+      return patchClip(meta.id, { name: nameIn.value.trim(), notes: notesIn.value, tags: tags });
+    }));
+    actions.appendChild(el("a", { class: "button-link", href: API + "/clips/" + cid + "/download" }, "Download raw clip"));
+    actions.appendChild(button("Replay as live source", function () {
+      $("lab-source").value = "clip:" + meta.id;
+      return startOrApplyFromReplay();
+    }));
+    actions.appendChild(button("Delete (to trash)", function () { return deleteClip(meta.id); }, "danger"));
+    box.appendChild(actions);
+
+    const trimRow = el("div", { class: "controls" });
+    const startIn = el("input", { type: "number", min: "0", id: "trim-start", value: "0" });
+    const endIn = el("input", { type: "number", min: "1", id: "trim-end", value: String(meta.frames || 1) });
+    trimRow.appendChild(el("div", { class: "field" })).appendChild(el("label", { for: "trim-start" }, "Trim start frame"));
+    trimRow.lastChild.appendChild(startIn);
+    trimRow.appendChild(el("div", { class: "field" })).appendChild(el("label", { for: "trim-end" }, "Trim end frame (exclusive)"));
+    trimRow.lastChild.appendChild(endIn);
+    trimRow.appendChild(button("Trim to new clip", function () {
+      return UI.apiJson(API + "/clips/" + cid + "/trim", jsonOpts("POST", {
+        start_frame: parseInt(startIn.value, 10),
+        end_frame: parseInt(endIn.value, 10),
+      })).then(function (created) {
+        alertBox("Trimmed clip saved as '" + created.name + "' (" + created.frames + " frames).", true);
+        return loadClips();
+      });
+    }, "secondary"));
+    box.appendChild(trimRow);
+
+    const runRow = el("div", { class: "controls" });
+    const profSel = el("select", { id: "run-profile" });
+    for (const p of state.profiles) profSel.appendChild(el("option", { value: p.id }, p.name + (p.valid === false ? " (invalid)" : "")));
+    runRow.appendChild(el("div", { class: "field" })).appendChild(el("label", { for: "run-profile" }, "Run profile on this clip"));
+    runRow.lastChild.appendChild(profSel);
+    runRow.appendChild(button("Run and save", function () {
+      return UI.apiJson(API + "/clips/" + cid + "/runs", jsonOpts("POST", { profile_id: profSel.value })).then(function () {
+        alertBox("Run started. Results appear below when done.", true);
+        return pollRuns(meta.id);
+      });
+    }, "secondary"));
+    box.appendChild(runRow);
+    box.appendChild(el("div", { id: "run-list" }));
+    renderRuns(meta);
+
+    const negRow = el("div", { class: "controls" });
+    const negIn = el("input", { type: "text", id: "neg-frames", placeholder: "frame numbers, e.g. 12, 40" });
+    negRow.appendChild(el("div", { class: "field" })).appendChild(el("label", { for: "neg-frames" }, "Frames with no leaf here"));
+    negRow.lastChild.appendChild(negIn);
+    negRow.appendChild(button("Mark", function () {
+      const frames = negIn.value.split(",").map(function (t) { return t.trim(); }).filter(Boolean).map(function (t) { return parseInt(t, 10); });
+      return UI.apiJson(API + "/clips/" + cid + "/negatives", jsonOpts("POST", { frames: frames })).then(function (res) {
+        alertBox("Marked: " + res.negative_frames.join(", "), true);
+        return selectClip(meta.id);
+      });
+    }, "secondary"));
+    negRow.appendChild(button("Export negatives", function () {
+      return UI.apiJson(API + "/clips/" + cid + "/negatives/export", { method: "POST" }).then(function (res) {
+        alertBox("Exported " + res.exported + " hard-negative frames to " + res.dir + ".", true);
+      });
+    }, "secondary"));
+    box.appendChild(negRow);
+  }
+
+  function button(label, handler, cls) {
+    const btn = el("button", { type: "button", class: cls || "" }, label);
+    btn.addEventListener("click", function () {
+      Promise.resolve()
+        .then(handler)
+        .catch(function (err) {
+          alertBox(err.message);
+        });
+    });
+    return btn;
+  }
+
+  function renderRuns(meta) {
+    const list = $("run-list");
+    if (!list) return;
+    list.innerHTML = "";
+    for (const run of meta.runs || []) {
+      const line = el("p", { class: "mono" }, run.run_id + " | " + run.status + " | " + run.frames + " frames" + (run.error ? " | " + run.error : ""));
+      if (run.status === "done") {
+        const base = API + "/clips/" + encodeURIComponent(meta.id) + "/runs/" + encodeURIComponent(run.run_id) + "/";
+        line.appendChild(document.createTextNode(" "));
+        line.appendChild(el("a", { href: base + "results.jsonl" }, "results.jsonl"));
+        line.appendChild(document.createTextNode(" "));
+        line.appendChild(el("a", { href: base + "overlay.mp4" }, "overlay.mp4"));
+      }
+      list.appendChild(line);
+    }
+  }
+
+  async function pollRuns(clipId) {
+    for (let i = 0; i < 120; i++) {
+      const meta = await UI.apiJson(API + "/clips/" + encodeURIComponent(clipId));
+      state.selectedClip = meta;
+      renderRuns(meta);
+      const running = (meta.runs || []).some(function (r) { return r.status === "running"; });
+      if (!running) return;
+      await new Promise(function (resolve) { setTimeout(resolve, 1500); });
+    }
+  }
+
+  async function patchClip(id, body) {
+    await UI.apiJson(API + "/clips/" + encodeURIComponent(id), jsonOpts("PATCH", body));
+    alertBox("Saved.", true);
+    await selectClip(id);
+  }
+
+  async function deleteClip(id) {
+    if (!window.confirm("Move this clip to the trash? Undo is available until the next delete.")) return;
+    const res = await UI.apiJson(API + "/clips/" + encodeURIComponent(id) + "?confirm=true", { method: "DELETE" });
+    state.lastClipTrash = res.trash_id;
+    state.selectedClip = null;
+    $("clip-detail").classList.add("hidden");
+    alertBox("Clip moved to trash. ", true);
+    const undo = el("button", { type: "button", class: "secondary" }, "Undo delete");
+    undo.addEventListener("click", undoClipDelete);
+    $("clip-detail").classList.remove("hidden");
+    $("clip-detail").innerHTML = "";
+    $("clip-detail").appendChild(undo);
+    await loadClips();
+  }
+
+  async function undoClipDelete() {
+    if (!state.lastClipTrash) return;
+    try {
+      const restored = await UI.apiJson(API + "/clips/trash/" + encodeURIComponent(state.lastClipTrash) + "/restore", { method: "POST" });
+      state.lastClipTrash = null;
+      await loadClips();
+      await selectClip(restored.id);
+      alertBox("Restored.", true);
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function startOrApplyFromReplay() {
+    if (state.statusActive) return applyNow();
+    return startLive();
+  }
+
+  async function startRecording() {
+    alertBox("");
+    const secondsRaw = $("rec-seconds").value.trim();
+    const body = {
+      device: $("rec-device").value.trim() || "0",
+      name: $("rec-name").value.trim() || null,
+      max_seconds: secondsRaw ? parseFloat(secondsRaw) : null,
+    };
+    try {
+      await UI.apiJson(API + "/clips/record/start", jsonOpts("POST", body));
+      $("rec-state").textContent = "Recording... press Stop recording to finish.";
+      pollRecording().catch(function (err) {
+        alertBox(err.message);
+      });
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function pollRecording() {
+    const st = await UI.apiJson(API + "/clips/recording");
+    if (st.recording) {
+      setTimeout(pollRecording, 1000);
+      return;
+    }
+    $("rec-state").textContent = st.error ? "Recording failed: " + st.error : "Recording finished (" + (st.stop_reason || "done") + ").";
+    await loadClips();
+    await loadStorage();
+  }
+
+  async function stopRecording() {
+    try {
+      const res = await UI.apiJson(API + "/clips/record/stop", { method: "POST" });
+      if (res.clip) {
+        $("rec-state").textContent = "Saved '" + res.clip.name + "' (" + res.clip.frames + " frames).";
+      }
+      await loadClips();
+      await loadStorage();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function uploadClip(ev) {
+    ev.preventDefault();
+    const file = $("up-file").files[0];
+    if (!file) return alertBox("Choose a video file first.");
+    const fd = new FormData();
+    fd.append("file", file);
+    if ($("up-name").value.trim()) fd.append("name", $("up-name").value.trim());
+    try {
+      $("rec-state").textContent = "Uploading...";
+      const meta = await UI.apiJson(API + "/clips/upload", formOpts("POST", fd));
+      $("rec-state").textContent = "Uploaded '" + meta.name + "' (" + meta.frames + " frames).";
+      await loadClips();
+      await loadStorage();
+    } catch (err) {
+      $("rec-state").textContent = "";
+      alertBox(err.message);
+    }
+  }
+
+  // ----- init ---------------------------------------------------------------------------------
+  async function init() {
+    try {
+      state.caps = await UI.apiJson(API + "/capabilities");
+      const settings = await UI.apiJson(API + "/live/settings");
+      state.statusActive = Boolean(settings.live && settings.live.active);
+      $("lab-source").value = settings.source || "camera:0";
+      await loadModels();
+      if (settings.model_id) $("lab-model").value = settings.model_id;
+      reloadFormFrom(settings.config || {});
+      await loadProfiles();
+      await loadStorage();
+      await loadClips();
+    } catch (err) {
+      alertBox("Could not load the Lab: " + err.message);
+    }
+    bind();
+    state.statusTimer = setInterval(pollStatus, 1000);
+    pollStatus();
+  }
+
+  function bind() {
+    $("lab-start").addEventListener("click", startLive);
+    $("lab-apply").addEventListener("click", applyNow);
+    $("lab-pause").addEventListener("click", pauseLive);
+    $("lab-resume").addEventListener("click", resumeLive);
+    $("lab-step").addEventListener("click", stepLive);
+    $("lab-stop").addEventListener("click", stopLive);
+    $("lab-raw").addEventListener("change", toggleRawOverlay);
+    $("btn-ab-image").addEventListener("click", runAbImage);
+    $("btn-ab-clip").addEventListener("click", runAbClip);
+    $("lab-model").addEventListener("change", function () {
+      renderModelRows({});
+    });
+    $("btn-reset-form").addEventListener("click", function () {
+      UI.apiJson(API + "/live/settings").then(function (s) { reloadFormFrom(s.config || {}); });
+    });
+    $("profile-q").addEventListener("input", function () { loadProfiles().catch(function () {}); });
+    $("btn-profile-new").addEventListener("click", saveNewProfile);
+    $("btn-profile-update").addEventListener("click", updateProfile);
+    $("btn-profile-dup").addEventListener("click", duplicateProfile);
+    $("btn-profile-delete").addEventListener("click", deleteProfile);
+    $("btn-profile-undo").addEventListener("click", undoProfileDelete);
+    $("btn-profile-default").addEventListener("click", setDefaultProfile);
+    $("profile-import-form").addEventListener("submit", importProfile);
+    $("btn-diff").addEventListener("click", diffProfiles);
+    $("btn-quota").addEventListener("click", setQuota);
+    $("btn-rec-start").addEventListener("click", startRecording);
+    $("btn-rec-stop").addEventListener("click", stopRecording);
+    $("upload-form").addEventListener("submit", uploadClip);
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

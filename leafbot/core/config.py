@@ -59,10 +59,12 @@ class DetectorConfig(PluginConfig):
 class PostprocessConfig(StrictConfig):
     """Postprocessing filter and merging configuration."""
 
-    min_box_px: int = 24
-    max_box_px: int | None = None
+    min_box_px: int = Field(
+        default=24, description="Drop boxes whose shorter side is below this (px)."
+    )
+    max_box_px: int | None = Field(default=None, description="Drop boxes larger than this (px).")
     roi_mask: str | None = None
-    nms_iou: float = 0.6
+    nms_iou: float = Field(default=0.6, description="IoU threshold for non-maximum suppression.")
 
 
 class TrackerConfig(PluginConfig):
@@ -76,7 +78,9 @@ class ConfidenceConfig(StrictConfig):
     """Calibration and rejection threshold configuration."""
 
     calibrator: str | None = None
-    accept_threshold: float = 0.55
+    accept_threshold: float = Field(
+        default=0.55, description="Calibrated score at or above which a detection is accepted."
+    )
 
 
 class GuardConfig(PluginConfig):
@@ -89,9 +93,11 @@ class GuardConfig(PluginConfig):
 class CropsConfig(StrictConfig):
     """Crop selector configuration for downstream T2 classification."""
 
-    max_per_frame: int = 5
-    pad: float = 0.1
-    mask_background: bool = False
+    max_per_frame: int = Field(default=5, description="Maximum crops passed downstream per frame.")
+    pad: float = Field(default=0.1, description="Fractional padding added around each crop.")
+    mask_background: bool = Field(
+        default=False, description="Blank the background outside the leaf mask."
+    )
 
 
 class SinkConfig(PluginConfig):

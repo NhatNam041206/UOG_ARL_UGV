@@ -30,12 +30,40 @@ class PresetPreprocessConfig(StrictConfig):
     """
 
     method: Literal["preset"] = "preset"
-    preset: PresetName = "none"
-    steps: list[dict[str, Any]] = Field(default_factory=list)
-    dark_brightness: float = Field(default=56.0, ge=0.0, le=255.0)
-    bright_brightness: float = Field(default=232.0, ge=0.0, le=255.0)
-    overexposed_frac: float = Field(default=0.77, ge=0.0, le=1.0)
-    blur_laplacian: float = Field(default=16.0, ge=0.0)
+    preset: PresetName = Field(
+        default="none",
+        description=(
+            "Named Stage 0 preset: none, light (gray-world + auto-gamma), "
+            "full (gray-world + CLAHE + bilateral), auto (quality-routed), or custom."
+        ),
+    )
+    steps: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Ordered list of preprocess step dicts (required only when preset='custom').",
+    )
+    dark_brightness: float = Field(
+        default=56.0,
+        ge=0.0,
+        le=255.0,
+        description="Auto preset lower mean-brightness threshold triggering auto-gamma + CLAHE.",
+    )
+    bright_brightness: float = Field(
+        default=232.0,
+        ge=0.0,
+        le=255.0,
+        description="Auto preset upper mean-brightness threshold triggering auto-gamma + CLAHE.",
+    )
+    overexposed_frac: float = Field(
+        default=0.77,
+        ge=0.0,
+        le=1.0,
+        description="Auto preset overexposed pixel fraction triggering CLAHE.",
+    )
+    blur_laplacian: float = Field(
+        default=16.0,
+        ge=0.0,
+        description="Auto preset minimum Laplacian variance below which frames skip enhancement.",
+    )
 
     @model_validator(mode="after")
     def _validate_custom_steps(self) -> PresetPreprocessConfig:

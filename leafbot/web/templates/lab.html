@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leafbot Vision — Lab</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/lab.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Leafbot Vision</div>
+    <nav class="nav">
+      <a href="/live">Live</a>
+      <a href="/image">Image</a>
+      <a href="/video">Video</a>
+      <a href="/compare">Compare</a>
+      <a href="/leaderboard">Leaderboard</a>
+      <a href="/models">Models</a>
+      <a href="/lab" class="active">Lab</a>
+    </nav>
+  </header>
+  <main class="container lab">
+    <h1>Lab</h1>
+    <p class="muted lab-privacy">Tuning and clip testing on this machine. Recordings in <code>clips/</code>, profiles in <code>profiles/</code> and negatives in <code>negatives/</code> are local, git-ignored and never committed. The camera opens only when you press Record or Start.</p>
+    <div id="lab-alert" class="alert hidden"></div>
+
+    <section class="card">
+      <h2>Live bar</h2>
+      <div class="controls">
+        <div class="field" style="min-width:200px;">
+          <label for="lab-source">Source (camera:0 | clip:&lt;id&gt;)</label>
+          <input id="lab-source" type="text" value="camera:0">
+        </div>
+        <div class="field" style="min-width:240px;">
+          <label for="lab-model">Detector model</label>
+          <select id="lab-model"></select>
+        </div>
+        <div class="field">
+          <label for="lab-pacing">Replay pacing</label>
+          <select id="lab-pacing">
+            <option value="realtime">real time</option>
+            <option value="fast">as fast as possible</option>
+          </select>
+        </div>
+        <label class="checkbox-field"><input id="lab-loop" type="checkbox" checked> Loop clip</label>
+        <button id="lab-start" type="button">Start</button>
+        <button id="lab-apply" type="button" class="secondary">Apply changes</button>
+        <button id="lab-pause" type="button" class="secondary">Pause</button>
+        <button id="lab-resume" type="button" class="secondary hidden">Resume</button>
+        <button id="lab-step" type="button" class="secondary">Step +1</button>
+        <button id="lab-stop" type="button" class="danger">Stop</button>
+      </div>
+      <div id="lab-apply-state" class="muted" aria-live="polite"></div>
+      <div id="lab-form-errors" class="alert hidden" role="alert"></div>
+    </section>
+
+    <div class="lab-grid">
+      <div>
+        <section class="card">
+          <h2>Overlay feed</h2>
+          <div class="media-frame">
+            <img id="lab-stream" alt="Lab MJPEG stream" class="hidden">
+            <span id="lab-placeholder" class="muted">Stopped. Choose a source and press Start.</span>
+          </div>
+          <div class="metrics" id="lab-metrics" aria-live="polite">
+            <div class="stat-box"><div class="stat-label">FPS</div><div id="m-fps" class="stat-value">0.0</div></div>
+            <div class="stat-box"><div class="stat-label">Accepted</div><div id="m-acc" class="stat-value">0</div></div>
+            <div class="stat-box"><div class="stat-label">Uncertain</div><div id="m-unc" class="stat-value">0</div></div>
+            <div class="stat-box"><div class="stat-label">Rejected</div><div id="m-rej" class="stat-value">0</div></div>
+            <div class="stat-box"><div class="stat-label">Dropped</div><div id="m-drop" class="stat-value">0</div></div>
+          </div>
+          <table>
+            <thead><tr><th>Stage</th><th>ms</th></tr></thead>
+            <tbody id="m-stages"><tr><td colspan="2" class="muted">No frames yet.</td></tr></tbody>
+          </table>
+          <p class="muted" id="m-reasons"></p>
+          <label class="checkbox-field"><input id="lab-raw" type="checkbox"> Show raw detector boxes beside guarded overlay (also shows rejected rows)</label>
+          <table>
+            <thead><tr><th>ID</th><th>Conf</th><th>Status</th><th>Reason</th><th>Box</th></tr></thead>
+            <tbody id="m-leaves"><tr><td colspan="5" class="muted">Waiting for frames.</td></tr></tbody>
+          </table>
+        </section>
+
+        <section class="card">
+          <h2>A/B Compare (Profile A vs B)</h2>
+          <p class="muted">Runs Profile A then Profile B sequentially on the same image or clip so only one model is resident at a time. Each side can use a different model.</p>
+          <div class="controls">
+            <div class="field"><label for="ab-profile-a">Profile A</label><select id="ab-profile-a"></select></div>
+            <div class="field"><label for="ab-model-a">Model A (optional override)</label><select id="ab-model-a"></select></div>
+            <div class="field"><label for="ab-profile-b">Profile B</label><select id="ab-profile-b"></select></div>
+            <div class="field"><label for="ab-model-b">Model B (optional override)</label><select id="ab-model-b"></select></div>
+          </div>
+          <div class="controls">
+            <div class="field"><label for="ab-image">Image file</label><input id="ab-image" type="file" accept="image/*,.png,.jpg,.jpeg"></div>
+            <button id="btn-ab-image" type="button">Compare image A/B</button>
+            <div class="field"><label for="ab-clip">Stored clip</label><select id="ab-clip"></select></div>
+            <button id="btn-ab-clip" type="button" class="secondary">Compare clip A/B</button>
+          </div>
+          <div id="ab-state" class="muted" aria-live="polite"></div>
+          <div id="ab-results" class="ab-grid hidden"></div>
+        </section>
+
+        <section class="card">
+          <h2>Models</h2>
+          <table>
+            <thead><tr><th>Model</th><th>Formats</th><th>Input</th><th>Size</th><th>FPS (bench)</th><th>mAP50</th><th>Licence</th><th></th></tr></thead>
+            <tbody id="model-rows"><tr><td colspan="8" class="muted">Loading models.</td></tr></tbody>
+          </table>
+        </section>
+
+        <section class="card">
+          <h2>Clips</h2>
+          <div class="storage">
+            <div class="bar"><div id="storage-bar" class="bar-fill"></div></div>
+            <div id="storage-text" class="muted"></div>
+            <div class="controls">
+              <div class="field"><label for="quota-gb">Quota (GB)</label><input id="quota-gb" type="number" min="0.1" step="0.5" value="10"></div>
+              <button id="btn-quota" type="button" class="secondary">Set quota</button>
+            </div>
+          </div>
+          <div class="controls">
+            <div class="field"><label for="rec-device">Camera</label><input id="rec-device" type="text" value="0"></div>
+            <div class="field"><label for="rec-seconds">Max seconds</label><input id="rec-seconds" type="number" min="1" max="3600" placeholder="none"></div>
+            <div class="field"><label for="rec-name">Name</label><input id="rec-name" type="text" placeholder="webcam test"></div>
+            <button id="btn-rec-start" type="button">Record</button>
+            <button id="btn-rec-stop" type="button" class="danger">Stop recording</button>
+          </div>
+          <div id="rec-state" class="muted"></div>
+          <form id="upload-form" class="controls">
+            <div class="field"><label for="up-file">Upload video</label><input id="up-file" type="file" accept="video/*,.mp4,.avi,.mov,.mkv,.webm"></div>
+            <div class="field"><label for="up-name">Name</label><input id="up-name" type="text"></div>
+            <button type="submit" class="secondary">Upload</button>
+          </form>
+          <table>
+            <thead><tr><th></th><th>Name</th><th>Duration</th><th>FPS</th><th>Resolution</th><th>Frames</th><th>Size</th><th>Source</th></tr></thead>
+            <tbody id="clip-rows"><tr><td colspan="8" class="muted">No clips yet.</td></tr></tbody>
+          </table>
+          <div id="clip-detail" class="hidden"></div>
+        </section>
+      </div>
+
+      <div>
+        <section class="card">
+          <h2>Modules</h2>
+          <p class="muted">Toggles and plugin choices come from the server capability registry. Greyed modules are not built yet.</p>
+          <div id="module-panel"></div>
+          <div class="controls">
+            <button id="btn-reset-form" type="button" class="secondary">Reload from current settings</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Profiles</h2>
+          <div class="controls">
+            <div class="field"><label for="profile-q">Search</label><input id="profile-q" type="search" placeholder="name, tag, notes"></div>
+          </div>
+          <table>
+            <thead><tr><th>Name</th><th>Tags</th><th>Kind</th><th>Model files</th></tr></thead>
+            <tbody id="profile-rows"></tbody>
+          </table>
+          <div id="profile-detail" class="muted"></div>
+          <div class="controls">
+            <div class="field"><label for="profile-name">Name</label><input id="profile-name" type="text" placeholder="Field test A"></div>
+            <div class="field"><label for="profile-tags">Tags (comma separated)</label><input id="profile-tags" type="text"></div>
+          </div>
+          <div class="field"><label for="profile-notes">Notes</label><textarea id="profile-notes" rows="2"></textarea></div>
+          <div class="controls">
+            <button id="btn-profile-new" type="button">Save as new</button>
+            <button id="btn-profile-update" type="button" class="secondary">Update selected</button>
+            <button id="btn-profile-dup" type="button" class="secondary">Duplicate</button>
+            <button id="btn-profile-default" type="button" class="secondary">Set as startup default</button>
+            <button id="btn-profile-delete" type="button" class="danger">Delete (to trash)</button>
+            <button id="btn-profile-undo" type="button" class="secondary hidden">Undo delete</button>
+          </div>
+          <div class="controls">
+            <a id="btn-profile-export" class="button-link" href="#" download>Export YAML</a>
+            <form id="profile-import-form" class="controls">
+              <div class="field"><label for="profile-import-file">Import YAML</label><input id="profile-import-file" type="file" accept=".yaml,.yml"></div>
+              <button type="submit" class="secondary">Import</button>
+            </form>
+          </div>
+          <div class="controls">
+            <div class="field"><label for="diff-a">Compare A</label><select id="diff-a"></select></div>
+            <div class="field"><label for="diff-b">Compare B</label><select id="diff-b"></select></div>
+            <button id="btn-diff" type="button" class="secondary">Diff</button>
+          </div>
+          <table id="diff-table" class="hidden">
+            <thead><tr><th>Setting</th><th>A</th><th>B</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="/static/common.js"></script>
+  <script src="/static/lab.js"></script>
+</body>
+</html>

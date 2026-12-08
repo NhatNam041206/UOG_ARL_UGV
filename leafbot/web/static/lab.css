@@ -1,0 +1,111 @@
+/* Web Lab layout additions (kept separate so the existing pages stay unchanged). */
+.lab-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .lab-grid { grid-template-columns: 1fr; }
+}
+.lab-privacy code { font-size: 0.9em; }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.module-card {
+  border: 1px solid #2b3544;
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.module-card.planned {
+  opacity: 0.55;
+  background: rgba(148, 163, 184, 0.06);
+  border-style: dashed;
+}
+.module-card h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+.module-card .controls { margin: 4px 0 8px; }
+.param-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+.param-grid .field label { font-size: 0.85rem; }
+.param-help { font-size: 0.75rem; color: #94a3b8; margin-top: 2px; }
+.param-error { color: #f87171; font-size: 0.8rem; }
+.bar {
+  height: 10px;
+  background: #1f2937;
+  border-radius: 5px;
+  overflow: hidden;
+  margin: 6px 0;
+}
+.bar-fill {
+  height: 100%;
+  width: 0%;
+  background: #22c55e;
+  transition: width 0.3s ease;
+}
+.bar-fill.warn { background: #eab308; }
+.bar-fill.full { background: #ef4444; }
+.button-link {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid #475569;
+  text-decoration: none;
+  color: inherit;
+}
+.clip-thumb {
+  width: 72px;
+  height: 45px;
+  object-fit: cover;
+  border-radius: 3px;
+  background: #222;
+}
+tr.selected { background: rgba(56, 189, 248, 0.14); }
+.loading::after {
+  content: " …";
+}
+.badge-missing {
+  color: #f87171;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.lab input[type="search"],
+.lab textarea {
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.lab table a {
+  color: #60a5fa;
+}
+.ab-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+@media (max-width: 900px) {
+  .ab-grid { grid-template-columns: 1fr; }
+}
+.ab-side {
+  border: 1px solid #2b3544;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.ab-media {
+  width: 100%;
+  border-radius: 4px;
+  background: #111;
+}
