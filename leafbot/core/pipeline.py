@@ -13,6 +13,7 @@ from leafbot.confidence.reject import RejectPolicy, apply_confidence_and_reject
 from leafbot.core.config import PipelineConfig
 from leafbot.core.registry import (
     DETECTORS,
+    GUARDS,
     PREPROCESSORS,
     ROIS,
     SINKS,
@@ -45,6 +46,7 @@ class Pipeline:
         self.roi: Any = ROIS.create(cfg.roi.type, cfg.roi)
         self.detector: Any = DETECTORS.create(cfg.detector.type, cfg.detector)
         self.tracker: Any = TRACKERS.create(cfg.tracker.type, cfg.tracker)
+        self.guard: Any = GUARDS.create(cfg.guard.type, cfg.guard)
         self.sinks: list[Any] = [SINKS.create(sink.type, sink) for sink in cfg.sinks]
         self.calibrator: Calibrator | None = (
             load_calibrator(cfg.confidence.calibrator) if cfg.confidence.calibrator else None
@@ -108,6 +110,10 @@ class Pipeline:
                 reject_policy=self.reject_policy,
                 tracker=self.tracker if self.cfg.tracker.enabled else None,
             )
+
+        if self.cfg.guard.enabled:
+            with time_stage(timings_ms, "guard"):
+                detections = self.guard.evaluate(detections, pre_frame)
 
         with time_stage(timings_ms, "crops"):
             selected_crops = select_crops(

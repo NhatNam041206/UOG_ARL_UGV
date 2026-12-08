@@ -37,11 +37,19 @@ It should end with `Processed 6 frame(s) ... detector=openvino`. Open `out_sampl
 
 ## 5. Webcam
 
+Standard (no leaf-ness guard):
+
 ```powershell
 .\.venv\Scripts\python.exe -m leafbot.cli run -c configs/pipeline/webcam_openvino.yaml
 ```
 
-A window opens with a live picture. Green boxes are accepted leaves, orange ones are low confidence. The top-left text shows FPS and the number of leaves. The first frames can be slow while the camera starts (up to about 30 seconds). Stop with **Ctrl+C** in the PowerShell window.
+With the training-free **LeafnessGuard** enabled (reduces non-leaf false positives on indoor scenes; shows guard-rejected boxes in **grey** `[NON_LEAF_GUARD]` and uncertain/flicker boxes in **orange** `[LOW_LEAFNESS]` / `[UNSTABLE_TRACK]`):
+
+```powershell
+.\.venv\Scripts\python.exe -m leafbot.cli run -c configs/pipeline/webcam_openvino_guard.yaml
+```
+
+A window opens with a live picture. Green boxes are accepted leaves, orange ones are low confidence / uncertain, and grey ones are rejected by the leaf-ness guard. The top-left text shows FPS and the number of leaves. The first frames can be slow while the camera starts (up to about 30 seconds). Stop with **Ctrl+C** in the PowerShell window.
 
 Tips: hold a real leaf or a photo of leaves in front of the camera; boxes around faces or walls mean the detector is not sure (this model only knows "leaf", not which plant).
 
@@ -50,7 +58,7 @@ Tips: hold a real leaf or a photo of leaves in front of the camera; boxes around
 | Problem | What to do |
 |---|---|
 | `ModuleNotFoundError: No module named 'xyz'` | `.\.venv\Scripts\python.exe -m pip install xyz -c constraints.txt`, then run again, and send me the name |
-| Black or no window, or "cannot open camera" | In `configs/pipeline/webcam_openvino.yaml` change `device: 0` to `1` or `2`. Check Windows Settings, Privacy and security, Camera, and allow desktop apps. Close Teams/Zoom/browser tabs that use the camera |
+| Black or no window, or "cannot open camera" | In `configs/pipeline/webcam_openvino.yaml` (or `webcam_openvino_guard.yaml`) change `device: 0` to `1` or `2`. Check Windows Settings, Privacy and security, Camera, and allow desktop apps. Close Teams/Zoom/browser tabs that use the camera |
 | Very low FPS | Close other programs. In the config set `num_threads: 4`. Or try the FP32 model: set `weights: models/yolo26n_512_ov_fp32/model.xml` and `precision: fp32` |
 | OpenVINO fails on your CPU | Use the older detector: `.\.venv\Scripts\python.exe -m leafbot.cli run -c configs/pipeline/webcam_onnx.yaml` (slower, about 20 FPS) |
 

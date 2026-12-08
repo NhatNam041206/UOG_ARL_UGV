@@ -1,0 +1,42 @@
+# Live webcam test, OpenVINO INT8 on CPU with training-free LeafnessGuard enabled.
+# Press Ctrl+C in the terminal to stop.
+# If the picture is empty or the camera is not found, change device: 0 to 1 or 2.
+source: {type: camera, device: 0, width: 640, height: 480}
+preprocess: {method: none}
+roi: {type: full}
+detector:
+  type: openvino
+  weights: models/yolo26n_512_ov_int8/model.xml
+  imgsz: 512
+  conf: 0.25
+  iou: 0.65
+  device: CPU
+  num_threads: 6
+  performance_hint: LATENCY
+  precision: int8
+  license: AGPL-3.0
+postprocess: {min_box_px: 24, nms_iou: 0.6}
+tracker: {type: bytetrack, enabled: true}
+confidence: {calibrator: models/yolo26n_512_ov_int8/calibrator.json, accept_threshold: 0.55}
+guard:
+  type: leafness
+  enabled: true
+  use_detector_score: true
+  use_box_plausibility: true
+  use_foliar_color: true
+  use_texture_cue: true
+  use_temporal: true
+  crop_size: 64
+  # Fitted strictly on wsl_v2 train + Part C negatives dev split (no val/test tuning)
+  bias: -12.8823
+  weight_detector: 8.4075
+  weight_box: 0.449
+  weight_color: 5.0723
+  weight_texture: 1.5
+  tau_reject: 0.1893
+  tau_accept: 0.1893
+  # Temporal confirmation for live video (unmeasured on still-image benchmarks)
+  min_hits: 2
+  ema_alpha: 0.6
+sinks: [{type: overlay, show: true}]
+mode: realtime

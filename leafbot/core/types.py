@@ -31,7 +31,7 @@ class Detection:
     mask: np.ndarray | None = None  # HxW bool, if backend supports masks
     track_id: int | None = None
     truncated: bool = False
-    status: str = "accepted"  # "accepted" | "rejected"
+    status: str = "accepted"  # "accepted" | "uncertain" | "rejected"
     reject_reason: str | None = None
 
 

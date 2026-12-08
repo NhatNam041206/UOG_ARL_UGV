@@ -39,6 +39,22 @@
 
 ---
 
+## 2b. Training-Free `LeafnessGuard` (Internal Gate Between `L1` and `L2`)
+
+**Measured Pre-Guard Baselines (Phase R3 Part C, public COCO 2017 negative `dev` half, `n = 1,250` non-leaf images [`1,000` `easy` + `250` `hard`], calibrated operating point `score_cal >= 0.55`):**
+- `YOLO11n 640 ONNX FP32`: **`0.492 FPPI`** combined (`easy 0.489`, `hard 0.504`, `other_plant 0.570`).
+- `YOLO26n 512 OpenVINO INT8`: **`0.269 FPPI`** combined (`easy 0.256`, `hard 0.320`, `other_plant 0.302`).
+
+| ID | Scope | Metric | Dataset / Split | Threshold (`FIXED 2026-12-08 (Claude, delegated)`) | Baseline / Justification | How Measured (Command) |
+| --- | --- | --- | --- | --- | --- | --- |
+| **AC-GUARD-01** | In-Domain / Non-Leaf | Relative FP/image (FPPI) reduction on combined non-leaf scenes + val operating-point recall bound | Part C negatives `dev` half (`1,250` non-leaf: `1,000` `easy` + `250` `hard`; single final check on locked `test` half) + `wsl_v2` val (`503` images) | **`>= 40%` relative FPPI reduction** on combined non-leaf (`YOLO26n`: `<= 0.161`, `YOLO11n`: `<= 0.295`) at **`<= 2.0 pp` absolute drop** of `wsl_v2` val operating-point recall (**FIXED 2026-12-08 (Claude, delegated)**) | Cuts non-leaf false alarms meaningfully without sacrificing real-leaf recall; fitted strictly on `wsl_v2` TRAIN + negatives `dev`. | `python scripts/fit_leafness_guard.py --eval-dev-val` |
+| **AC-GUARD-02** | In-Domain (Coffee Field) | Coffee-field (`rocole` + `bracot`) TP retention (including diseased yellow/rust/brown leaves) | `wsl_v2` val coffee-field slices (`rocole` 174 + `bracot` 24 images) | **Coffee-field TP retention `>= 98.0%`** (**FIXED 2026-12-08 (Claude, delegated)**) | Protects diseased/chlorotic/rust-spotted coffee leaves from overly aggressive colour or shape penalties. | `python scripts/fit_leafness_guard.py --eval-dev-val` |
+| **AC-GUARD-03** | Resource / Speed | Per-frame CPU latency added by `LeafnessGuard` for 5 boxes at `640×480` | 200 real `640×480` frames (5 boxes/frame) on i7-11800H CPU | **Guard total `<= 3.0 ms` / frame** (5 boxes @ `640×480`) (**FIXED 2026-12-08 (Claude, delegated)**) | Keeps full L1 pipeline well above 25 FPS (`<= 7.5%` of 40 ms budget). | `python scripts/fit_leafness_guard.py --bench-cpu` |
+| **AC-GUARD-04** | Regression | Default-off backward compatibility (`guard.enabled=false` by default) | Existing v1 configs (`sample_onnx_cpu.yaml`, `v2_l1_cpu_fast.yaml`) & deterministic L1 fixtures | **`guard.enabled=false` default; exact `schema: 1` byte-identical output; 100% pass** on `test_l1_regression.py` & `test_leafness_guard.py` (**FIXED 2026-12-08 (Claude, delegated)**) | Protects `AC-L1-04` and existing v1 users. | `python -m pytest tests/unit/test_leafness_guard.py tests/unit/test_l1_regression.py` |
+| **AC-GUARD-05** | Leakage | Zero split leakage during guard weight/threshold fitting | `wsl_v2` TRAIN + Part C negatives `dev` half only; `wsl_v2` `test` & negatives `test` locked | **`0` reads of `wsl_v2` `test`**; **`0` val tuning**; negatives `test` half evaluated **at most ONCE** on the single frozen winning config (**FIXED 2026-12-08 (Claude, delegated)**) | Enforces honest held-out FPPI reporting. | `python -m pytest tests/unit/test_leafness_guard.py` + audit log of single `--eval-test-once` run |
+
+---
+
 ## 3. Stage 2 / `L2` — Coffee vs Other Species Classification & OOD Gate
 
 **R2 Dataset Counts (after dedup):** In-domain `coffee` train/val = **field** (`rocole` 1,467 + `bracot` `20191208` ~970 crops) + **lab** (`bracol` 1,627 + `coleaf` 973), balanced so field coffee is `>= 50%` of positive samples per epoch and trained with background removal/randomization (Section 6.2 of `pipeline_v2_design.md`); `other` train/val = `deepweeds` (17,397, 60 dates) + `plantdoc` (2,593) + `blackgram` (587). Cross-domain/OOD holdouts = `bracot` `20190831` (~690 crops), `paper_clr_cv` (100), D4-deduped `jmuben/2` (1,004), `citrus_lemon` (1,959), and manual `cocoa_swolset` (`Leaves/`).

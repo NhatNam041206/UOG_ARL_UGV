@@ -37,11 +37,19 @@ Cuối lệnh phải có dòng `Processed 6 frame(s) ... detector=openvino`. M�
 
 ## 5. Webcam
 
+Bản tiêu chuẩn (chưa bật bộ lọc leaf-ness guard):
+
 ```powershell
 .\.venv\Scripts\python.exe -m leafbot.cli run -c configs/pipeline/webcam_openvino.yaml
 ```
 
-Một cửa sổ hiện ra với hình trực tiếp. Khung xanh là lá được chấp nhận, khung cam là độ tin cậy thấp. Góc trên bên trái ghi FPS và số lá. Vài giây đầu có thể chậm khi camera khởi động (tối đa khoảng 30 giây). Dừng bằng **Ctrl+C** trong cửa sổ PowerShell.
+Bản có bật **LeafnessGuard** (không huấn luyện thêm, giảm khung nhận nhầm ngoài lá trong nhà; khung bị guard loại vẽ màu **xám** `[NON_LEAF_GUARD]`, khung không chắc / chớp nhoáng vẽ màu **cam** `[LOW_LEAFNESS]` / `[UNSTABLE_TRACK]`):
+
+```powershell
+.\.venv\Scripts\python.exe -m leafbot.cli run -c configs/pipeline/webcam_openvino_guard.yaml
+```
+
+Một cửa sổ hiện ra với hình trực tiếp. Khung xanh là lá được chấp nhận, khung cam là độ tin cậy thấp / không chắc chắn, khung xám là bị bộ lọc leaf-ness loại. Góc trên bên trái ghi FPS và số lá. Vài giây đầu có thể chậm khi camera khởi động (tối đa khoảng 30 giây). Dừng bằng **Ctrl+C** trong cửa sổ PowerShell.
 
 Mẹo: đưa một cành lá thật hoặc ảnh lá trước camera. Khung xuất hiện quanh mặt người hay tường nghĩa là mô hình chưa chắc (mô hình chỉ biết "lá", chưa biết lá cây gì).
 
@@ -50,7 +58,7 @@ Mẹo: đưa một cành lá thật hoặc ảnh lá trước camera. Khung xu�
 | Vấn đề | Cách làm |
 |---|---|
 | `ModuleNotFoundError: No module named 'xyz'` | `.\.venv\Scripts\python.exe -m pip install xyz -c constraints.txt`, chạy lại, và báo tôi tên gói |
-| Không có cửa sổ, đen, hoặc "cannot open camera" | Trong `configs/pipeline/webcam_openvino.yaml` đổi `device: 0` thành `1` hoặc `2`. Kiểm tra Settings, Privacy and security, Camera, cho phép ứng dụng desktop. Tắt Teams/Zoom/tab trình duyệt đang dùng camera |
+| Không có cửa sổ, đen, hoặc "cannot open camera" | Trong `configs/pipeline/webcam_openvino.yaml` (hoặc `webcam_openvino_guard.yaml`) đổi `device: 0` thành `1` hoặc `2`. Kiểm tra Settings, Privacy and security, Camera, cho phép ứng dụng desktop. Tắt Teams/Zoom/tab trình duyệt đang dùng camera |
 | FPS rất thấp | Tắt chương trình khác. Trong cấu hình đặt `num_threads: 4`. Hoặc thử mô hình FP32: `weights: models/yolo26n_512_ov_fp32/model.xml` và `precision: fp32` |
 | OpenVINO lỗi trên CPU của bạn | Dùng bản cũ: `.\.venv\Scripts\python.exe -m leafbot.cli run -c configs/pipeline/webcam_onnx.yaml` (chậm hơn, khoảng 20 FPS) |
 

@@ -31,7 +31,13 @@ def render_overlay(result: FrameResult) -> np.ndarray:
         is_accepted = det.status == "accepted"
         if is_accepted:
             accepted_count += 1
-        color = (0, 200, 0) if is_accepted else (0, 80, 255)
+            color = (0, 200, 0)
+        elif det.status == "uncertain":
+            color = (0, 165, 255)  # orange for uncertain / low-leafness / unstable track
+        elif det.reject_reason == "NON_LEAF_GUARD":
+            color = (140, 140, 140)  # grey for guard-rejected non-leaf boxes
+        else:
+            color = (0, 80, 255)
         cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 2)
 
         parts: list[str] = []

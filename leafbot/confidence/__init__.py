@@ -10,6 +10,14 @@ from leafbot.confidence.calibrate import (
     load_calibrator,
     match_detections_to_gt_labels,
 )
+from leafbot.confidence.leafness_guard import (
+    LeafnessFeatures,
+    LeafnessGuard,
+    LeafnessGuardConfig,
+    LeafnessVerdict,
+    NoOpGuard,
+    NoOpGuardConfig,
+)
 from leafbot.confidence.reject import (
     RejectPolicy,
     apply_confidence_and_reject,
@@ -20,6 +28,12 @@ from leafbot.confidence.reject import (
 __all__ = [
     "Calibrator",
     "IsotonicCalibrator",
+    "LeafnessFeatures",
+    "LeafnessGuard",
+    "LeafnessGuardConfig",
+    "LeafnessVerdict",
+    "NoOpGuard",
+    "NoOpGuardConfig",
     "RejectPolicy",
     "TemperatureCalibrator",
     "apply_confidence_and_reject",

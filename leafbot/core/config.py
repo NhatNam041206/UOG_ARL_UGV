@@ -79,6 +79,13 @@ class ConfidenceConfig(StrictConfig):
     accept_threshold: float = 0.55
 
 
+class GuardConfig(PluginConfig):
+    """Optional post-L1 / pre-L2 leaf-ness guard configuration (default off)."""
+
+    type: str = "leafness"
+    enabled: bool = False
+
+
 class CropsConfig(StrictConfig):
     """Crop selector configuration for downstream T2 classification."""
 
@@ -105,6 +112,7 @@ class PipelineConfig(BaseModel):
     postprocess: PostprocessConfig = Field(default_factory=PostprocessConfig)
     tracker: SerializeAsAny[TrackerConfig] = Field(default_factory=TrackerConfig)
     confidence: ConfidenceConfig = Field(default_factory=ConfidenceConfig)
+    guard: SerializeAsAny[GuardConfig] = Field(default_factory=GuardConfig)
     crops: CropsConfig = Field(default_factory=CropsConfig)
     sinks: list[SerializeAsAny[SinkConfig]] = Field(default_factory=list)
     mode: Literal["sync", "realtime"] = "sync"
@@ -114,6 +122,7 @@ class PipelineConfig(BaseModel):
         """Validate every plugin-parameterized stage against its plugin's strict config model."""
         from leafbot.core.registry import (
             DETECTORS,
+            GUARDS,
             PREPROCESSORS,
             ROIS,
             SINKS,
@@ -138,6 +147,9 @@ class PipelineConfig(BaseModel):
         )
         self.tracker = TRACKERS.validate_config(  # type: ignore[assignment]
             self.tracker.type, self.tracker.model_dump()
+        )
+        self.guard = GUARDS.validate_config(  # type: ignore[assignment]
+            self.guard.type, self.guard.model_dump()
         )
         self.sinks = [
             SINKS.validate_config(sink.type, sink.model_dump())  # type: ignore[misc]

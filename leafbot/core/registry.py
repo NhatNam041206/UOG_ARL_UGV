@@ -110,6 +110,7 @@ PREPROCESSORS: Registry[Any] = Registry("preprocess")
 ROIS: Registry[Any] = Registry("roi")
 DETECTORS: Registry[Any] = Registry("detector")
 TRACKERS: Registry[Any] = Registry("tracker")
+GUARDS: Registry[Any] = Registry("guard")
 SINKS: Registry[Any] = Registry("sink")
 
 _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
@@ -143,6 +144,8 @@ _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
     # Trackers
     "leafbot.tracking.iou_tracker",
     "leafbot.tracking.bytetrack",
+    # Guards
+    "leafbot.confidence.leafness_guard",
     # Sinks
     "leafbot.sinks.jsonl",
     "leafbot.sinks.overlay",
