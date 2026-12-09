@@ -106,6 +106,7 @@ def _run_image_side(
     out_png: Path,
     display_mode: DisplayMode | None,
     show_labels: bool,
+    show_masks: bool = True,
     pipeline_svc: PipelineService,
 ) -> dict[str, Any]:
     cfg_dict = enforce_cpu_only(config_dict, pipeline_svc)
@@ -155,6 +156,7 @@ def _run_clip_side(
     max_frames: int,
     display_mode: DisplayMode | None,
     show_labels: bool,
+    show_masks: bool = True,
     pipeline_svc: PipelineService,
 ) -> dict[str, Any]:
     cfg_dict = enforce_cpu_only(config_dict, pipeline_svc)
@@ -185,6 +187,7 @@ def _run_clip_side(
                 res,
                 display_mode=display_mode,
                 show_labels=show_labels,
+                show_masks=show_masks,
                 detector_label=actual["actual_detector_label"],
             )
             if writer is None:
@@ -257,6 +260,7 @@ def compare_image_ab(
     raw_overlay: bool = False,
     display_mode: DisplayMode | None = None,
     show_labels: bool = True,
+    show_masks: bool = True,
 ) -> dict[str, Any]:
     """Run Profile A then Profile B sequentially on the same uploaded image."""
     effective_mode: DisplayMode | None = (
@@ -307,6 +311,7 @@ def compare_image_ab(
         "raw_overlay": effective_mode == "raw",
         "display_mode": effective_mode,
         "show_labels": show_labels,
+        "show_masks": show_masks,
         "left": {
             "profile_id": profile_a,
             "profile_name": name_a,
@@ -338,6 +343,7 @@ def compare_clip_ab(
     raw_overlay: bool = False,
     display_mode: DisplayMode | None = None,
     show_labels: bool = True,
+    show_masks: bool = True,
 ) -> dict[str, Any]:
     """Run Profile A then Profile B sequentially on the same stored clip."""
     effective_mode: DisplayMode | None = (
@@ -366,6 +372,7 @@ def compare_clip_ab(
             max_frames=max_frames,
             display_mode=effective_mode,
             show_labels=show_labels,
+            show_masks=show_masks,
             pipeline_svc=pipeline_svc,
         )
         right_res = _run_clip_side(
@@ -376,6 +383,7 @@ def compare_clip_ab(
             max_frames=max_frames,
             display_mode=effective_mode,
             show_labels=show_labels,
+            show_masks=show_masks,
             pipeline_svc=pipeline_svc,
         )
     finally:
@@ -389,6 +397,7 @@ def compare_clip_ab(
         "raw_overlay": effective_mode == "raw",
         "display_mode": effective_mode,
         "show_labels": show_labels,
+        "show_masks": show_masks,
         "left": {
             "profile_id": profile_a,
             "profile_name": name_a,

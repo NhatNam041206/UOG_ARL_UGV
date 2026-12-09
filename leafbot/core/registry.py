@@ -112,6 +112,9 @@ DETECTORS: Registry[Any] = Registry("detector")
 TRACKERS: Registry[Any] = Registry("tracker")
 GUARDS: Registry[Any] = Registry("guard")
 POST_STAGES: Registry[Any] = Registry("post_stage")
+CLASSIFIERS: Registry[Any] = Registry("classifier")
+SEGMENTERS: Registry[Any] = Registry("segmenter")
+HEALTH: Registry[Any] = Registry("health")
 SINKS: Registry[Any] = Registry("sink")
 
 _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
@@ -155,6 +158,14 @@ _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
     "leafbot.confidence.persistence_gate",
     "leafbot.confidence.box_refiner",
     "leafbot.confidence.person_suppressor",
+    # L2 Classifiers
+    "leafbot.classifiers.builtin",
+    # L3 Segmenters
+    "leafbot.segmenters.builtin",
+    "leafbot.segmenters.grabcut",
+    "leafbot.segmenters.sam_box",
+    # L4 Health (stub)
+    "leafbot.health.builtin",
     # Sinks
     "leafbot.sinks.jsonl",
     "leafbot.sinks.overlay",

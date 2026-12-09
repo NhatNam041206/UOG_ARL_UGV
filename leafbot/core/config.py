@@ -253,6 +253,49 @@ class PersonSuppressorConfig(StrictConfig):
     intra_threads: int = Field(default=2, ge=1, le=16, description="CPU threads of the detector.")
 
 
+class ClassifierConfig(PluginConfig):
+    """Base Stage 2 (L2) leaf/species classifier configuration (default none)."""
+
+    type: str = "none"
+
+
+class SegmenterConfig(PluginConfig):
+    """Base Stage 3 (L3) box-prompted leaf segmenter configuration (default none)."""
+
+    type: str = "none"
+
+
+class HealthConfig(PluginConfig):
+    """Base Stage 4 (L4) health assessor configuration (default none / stub)."""
+
+    type: str = "none"
+
+
+class HeavyScheduleConfig(StrictConfig):
+    """Synchronous per-track cache schedule for heavy L2-L4 stages."""
+
+    every_n_frames: int = Field(
+        default=15,
+        ge=1,
+        description="Re-run heavy L2-L4 stages on a tracked leaf every N frames.",
+    )
+    on_new_track: bool = Field(
+        default=True,
+        description="Run heavy L2-L4 stages immediately when a new track ID appears.",
+    )
+    max_leaves_per_frame: int = Field(
+        default=5,
+        ge=1,
+        le=50,
+        description="Maximum leaves processed by heavy stages per keyframe.",
+    )
+    cache_ttl_frames: int = Field(
+        default=45,
+        ge=1,
+        description="Maximum frame age before a cached heavy-stage result expires.",
+    )
+
+
 class SinkConfig(PluginConfig):
     """Base output sink plugin configuration."""
 
@@ -264,6 +307,10 @@ class PipelineConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    level: Literal["L1", "L2", "L3", "L4"] = Field(
+        default="L1",
+        description="Pipeline depth level: L1 detect, L2 classify, L3 segment, L4 health.",
+    )
     source: SerializeAsAny[SourceConfig] = Field(default_factory=SourceConfig)
     preprocess: SerializeAsAny[PreprocessConfig] = Field(default_factory=PreprocessConfig)
     roi: SerializeAsAny[RoiConfig] = Field(default_factory=RoiConfig)
@@ -276,17 +323,24 @@ class PipelineConfig(BaseModel):
     persistence: PersistenceGateConfig = Field(default_factory=PersistenceGateConfig)
     refine: BoxRefinerConfig = Field(default_factory=BoxRefinerConfig)
     person: PersonSuppressorConfig = Field(default_factory=PersonSuppressorConfig)
+    classifier: SerializeAsAny[ClassifierConfig] = Field(default_factory=ClassifierConfig)
+    segmenter: SerializeAsAny[SegmenterConfig] = Field(default_factory=SegmenterConfig)
+    health: SerializeAsAny[HealthConfig] = Field(default_factory=HealthConfig)
+    schedule: HeavyScheduleConfig = Field(default_factory=HeavyScheduleConfig)
     sinks: list[SerializeAsAny[SinkConfig]] = Field(default_factory=list)
     mode: Literal["sync", "realtime"] = "sync"
 
     @model_validator(mode="after")
     def _validate_registered_plugin_configs(self) -> PipelineConfig:
-        """Validate every plugin-parameterized stage against its plugin's strict config model."""
+        """Validate every plugin-parameterized stage and enforce L1-L4 layer dependencies."""
         from leafbot.core.registry import (
+            CLASSIFIERS,
             DETECTORS,
             GUARDS,
+            HEALTH,
             PREPROCESSORS,
             ROIS,
+            SEGMENTERS,
             SINKS,
             SOURCES,
             TRACKERS,
@@ -313,10 +367,54 @@ class PipelineConfig(BaseModel):
         self.guard = GUARDS.validate_config(  # type: ignore[assignment]
             self.guard.type, self.guard.model_dump()
         )
+        self.classifier = CLASSIFIERS.validate_config(  # type: ignore[assignment]
+            self.classifier.type, self.classifier.model_dump()
+        )
+        self.segmenter = SEGMENTERS.validate_config(  # type: ignore[assignment]
+            self.segmenter.type, self.segmenter.model_dump()
+        )
+        self.health = HEALTH.validate_config(  # type: ignore[assignment]
+            self.health.type, self.health.model_dump()
+        )
         self.sinks = [
             SINKS.validate_config(sink.type, sink.model_dump())  # type: ignore[misc]
             for sink in self.sinks
         ]
+
+        # Enforce strict L1-L4 prerequisite & orphan-stage guards (pipeline_v2_design.md §1.2).
+        has_cls = self.classifier.type != "none"
+        has_seg = self.segmenter.type != "none"
+        has_hlt = self.health.type != "none"
+
+        if self.level in {"L2", "L3", "L4"} and not has_cls:
+            raise ValueError(
+                f"Stage classifier is required for level {self.level} "
+                "(set classifier.type != 'none')."
+            )
+        if self.level in {"L3", "L4"} and not has_seg:
+            raise ValueError(
+                f"Stage segmenter is required for level {self.level} "
+                "(set segmenter.type != 'none')."
+            )
+        if self.level == "L4" and not has_hlt:
+            raise ValueError("Stage health is required for level L4 (set health.type != 'none').")
+
+        if has_cls and self.level == "L1":
+            raise ValueError(
+                f"Orphan stage: classifier '{self.classifier.type}' requires level >= L2 "
+                "(currently L1)."
+            )
+        if has_seg and (self.level in {"L1", "L2"} or not has_cls):
+            raise ValueError(
+                f"Orphan stage: segmenter '{self.segmenter.type}' requires classifier and "
+                f"level >= L3 (currently {self.level})."
+            )
+        if has_hlt and (self.level != "L4" or not has_seg or not has_cls):
+            raise ValueError(
+                f"Orphan stage: health '{self.health.type}' requires classifier, segmenter, "
+                f"and level == L4 (currently {self.level})."
+            )
+
         return self
 
 

@@ -140,6 +140,7 @@ class ClipRunRequest(BaseModel):
     config: dict[str, Any] | None = None
     display_mode: DisplayMode | None = None
     show_labels: bool = True
+    show_masks: bool = True
 
 
 class LiveSettingsRequest(BaseModel):
@@ -151,6 +152,7 @@ class LiveSettingsRequest(BaseModel):
     raw_overlay: bool | None = None
     display_mode: DisplayMode | None = None
     show_labels: bool | None = None
+    show_masks: bool | None = None
 
 
 class StepRequest(BaseModel):
@@ -161,6 +163,7 @@ class OverlayModeRequest(BaseModel):
     raw_overlay: bool | None = None
     display_mode: DisplayMode | None = None
     show_labels: bool | None = None
+    show_masks: bool | None = None
 
 
 class ThresholdsUpdateRequest(BaseModel):
@@ -207,6 +210,7 @@ class CompareClipRequest(BaseModel):
     raw_overlay: bool = False
     display_mode: DisplayMode | None = None
     show_labels: bool = True
+    show_masks: bool = True
 
 
 def _lab(request: Request) -> LabContext:
@@ -366,6 +370,7 @@ def build_lab_router() -> APIRouter:
                     raw_overlay=body.raw_overlay,
                     display_mode=body.display_mode,
                     show_labels=body.show_labels,
+                    show_masks=body.show_masks,
                 )
             except ModelBusyError:
                 raise
@@ -391,6 +396,7 @@ def build_lab_router() -> APIRouter:
                 raw_overlay=body.raw_overlay,
                 display_mode=body.display_mode,
                 show_labels=body.show_labels,
+                show_masks=body.show_masks,
             )
         )
 
@@ -453,6 +459,7 @@ def build_lab_router() -> APIRouter:
             return live.set_display_options(  # type: ignore[no-any-return]
                 display_mode=body.display_mode,
                 show_labels=body.show_labels,
+                show_masks=body.show_masks,
                 raw_overlay=body.raw_overlay,
             )
         except ValueError as exc:
@@ -492,6 +499,7 @@ def build_lab_router() -> APIRouter:
             },
             "display_mode": live.status().get("display_mode", "passed+uncertain"),
             "show_labels": live.status().get("show_labels", True),
+            "show_masks": live.status().get("show_masks", True),
         }
 
     @router.post("/live/thresholds")
@@ -596,6 +604,7 @@ def build_lab_router() -> APIRouter:
                 raw_overlay=body.raw_overlay,
                 display_mode=body.display_mode,
                 show_labels=body.show_labels,
+                show_masks=body.show_masks,
             )
         )
 
@@ -760,6 +769,7 @@ def build_lab_router() -> APIRouter:
                 pipeline_service=request.app.state.pipeline_service,
                 display_mode=body.display_mode,
                 show_labels=body.show_labels,
+                show_masks=body.show_masks,
             )
 
         try:

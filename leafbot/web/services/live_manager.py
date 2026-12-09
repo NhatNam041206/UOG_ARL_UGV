@@ -41,6 +41,10 @@ RESTART_FIELDS: tuple[str, ...] = (
     "roi",
     "mode",
     "confidence.calibrator",
+    "level",
+    "classifier",
+    "segmenter",
+    "health",
 )
 
 
@@ -141,6 +145,10 @@ def relabel_frame_result(
                 truncated=d.truncated,
                 status="accepted",
                 reject_reason=None,
+                species=d.species,
+                mask_result=d.mask_result,
+                health=d.health,
+                heavy_cache_age=d.heavy_cache_age,
             )
         )
 
@@ -166,6 +174,10 @@ def relabel_frame_result(
         timings_ms=dict(base_result.timings_ms),
         backend=base_result.backend,
         crops=list(base_result.crops),
+        level=base_result.level,
+        classifier_name=base_result.classifier_name,
+        segmenter_name=base_result.segmenter_name,
+        health_name=base_result.health_name,
     )
 
 
@@ -255,6 +267,7 @@ class LiveSessionManager:
         self._pacing: str = "realtime"
         self._display_mode: DisplayMode = "passed+uncertain"
         self._show_labels: bool = True
+        self._show_masks: bool = True
         self._raw_overlay: bool = False
         self._detector_reload_count: int = 0
         self._score_history: deque[float] = deque(maxlen=300)
@@ -293,6 +306,7 @@ class LiveSessionManager:
         raw_overlay: bool | None = None,
         display_mode: DisplayMode | None = None,
         show_labels: bool | None = None,
+        show_masks: bool | None = None,
     ) -> dict[str, Any]:
         """Stop any existing live session, unload cached model, and start a new live session.
 
@@ -389,6 +403,8 @@ class LiveSessionManager:
                 self._display_mode = "raw" if self._raw_overlay else "passed+uncertain"
             if show_labels is not None:
                 self._show_labels = bool(show_labels)
+            if show_masks is not None:
+                self._show_masks = bool(show_masks)
             self._config_dump = cfg.model_dump(mode="json")
             self._pending_apply = None
             self._error = None
@@ -432,6 +448,7 @@ class LiveSessionManager:
         raw_overlay: bool | None = None,
         display_mode: DisplayMode | None = None,
         show_labels: bool | None = None,
+        show_masks: bool | None = None,
     ) -> dict[str, Any]:
         """Start a session from a complete validated pipeline config (Web Lab path)."""
         return self.start(
@@ -445,6 +462,7 @@ class LiveSessionManager:
             raw_overlay=raw_overlay,
             display_mode=display_mode,
             show_labels=show_labels,
+            show_masks=show_masks,
         )
 
     def pause(self) -> dict[str, Any]:
@@ -513,15 +531,21 @@ class LiveSessionManager:
         *,
         display_mode: DisplayMode | None = None,
         show_labels: bool = True,
+        show_masks: bool | None = None,
         detector_label: str | None = None,
     ) -> bytes:
         mode = display_mode if display_mode is not None else self._display_mode
+        masks_flag = self._show_masks if show_masks is None else bool(show_masks)
         label = detector_label
         if label is None:
             with self._lock:
                 label = self._actual_detector_info_locked()["actual_detector_label"]
         overlay = render_overlay(
-            result, display_mode=mode, show_labels=show_labels, detector_label=label
+            result,
+            display_mode=mode,
+            show_labels=show_labels,
+            show_masks=masks_flag,
+            detector_label=label,
         )
         ok, encoded = cv2.imencode(".jpg", overlay, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
         return encoded.tobytes() if ok else b""
@@ -553,6 +577,7 @@ class LiveSessionManager:
             "auto_hold_min_streak": self._auto_hold_min_streak,
             "display_mode": self._display_mode,
             "show_labels": self._show_labels,
+            "show_masks": self._show_masks,
             "raw_overlay": self._raw_overlay,
             "would_pass_at_threshold": would_pass,
             "accept_threshold": accept_thr,
@@ -564,9 +589,10 @@ class LiveSessionManager:
         *,
         display_mode: DisplayMode | None = None,
         show_labels: bool | None = None,
+        show_masks: bool | None = None,
         raw_overlay: bool | None = None,
     ) -> dict[str, Any]:
-        """Update display filter / labels toggle immediately (including while paused)."""
+        """Update display filter / labels / masks toggle immediately (including while paused)."""
         if display_mode is not None and display_mode not in VALID_DISPLAY_MODES:
             allowed = sorted(VALID_DISPLAY_MODES)
             raise ValueError(f"Invalid display_mode {display_mode!r}; expected one of {allowed}.")
@@ -580,12 +606,15 @@ class LiveSessionManager:
                 self._display_mode = "raw" if self._raw_overlay else "passed+uncertain"
             if show_labels is not None:
                 self._show_labels = bool(show_labels)
+            if show_masks is not None:
+                self._show_masks = bool(show_masks)
             target_result = self._held_result if self._held else self._latest_result
             if target_result is not None:
                 self._latest_jpeg = self._encode_result_jpeg(
                     target_result,
                     display_mode=self._display_mode,
                     show_labels=self._show_labels,
+                    show_masks=self._show_masks,
                 )
                 payload_to_broadcast = self._build_payload_locked(target_result)
                 self._latest_payload = payload_to_broadcast
@@ -669,6 +698,7 @@ class LiveSessionManager:
                 result,
                 display_mode=self._display_mode,
                 show_labels=self._show_labels,
+                show_masks=self._show_masks,
                 detector_label=actual["actual_detector_label"],
             )
             record = frame_result_to_record(result)
@@ -1019,6 +1049,7 @@ class LiveSessionManager:
                 "pacing": self._pacing,
                 "display_mode": self._display_mode,
                 "show_labels": self._show_labels,
+                "show_masks": self._show_masks,
                 "raw_overlay": self._raw_overlay,
                 "detector_reload_count": self._detector_reload_count,
                 "score_histogram": compute_score_histogram(self._score_history),

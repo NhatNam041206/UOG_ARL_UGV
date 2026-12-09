@@ -643,6 +643,7 @@ class ClipStore:
         pipeline_service: Any,
         display_mode: Any = None,
         show_labels: bool = True,
+        show_masks: bool = True,
     ) -> dict[str, Any]:
         """Run a validated pipeline config over a clip in a background thread."""
         meta = self._read_meta(clip_id)
@@ -665,6 +666,7 @@ class ClipStore:
             "profile_id": profile_id,
             "display_mode": display_mode if display_mode is not None else "passed+uncertain",
             "show_labels": bool(show_labels),
+            "show_masks": bool(show_masks),
             "status": "running",
             "frames": 0,
             "error": None,
@@ -686,6 +688,7 @@ class ClipStore:
                 owner,
                 display_mode=display_mode,
                 show_labels=show_labels,
+                show_masks=show_masks,
             )
 
         thread = threading.Thread(target=_work, name=f"leafbot-lab-run-{run_id}", daemon=True)
@@ -704,6 +707,7 @@ class ClipStore:
         *,
         display_mode: Any = None,
         show_labels: bool = True,
+        show_masks: bool = True,
     ) -> None:
         frames = 0
         error: str | None = None
@@ -718,7 +722,10 @@ class ClipStore:
                         json.dumps(frame_result_to_record(result), separators=(",", ":")) + "\n"
                     )
                     overlay = render_overlay(
-                        result, display_mode=display_mode, show_labels=show_labels
+                        result,
+                        display_mode=display_mode,
+                        show_labels=show_labels,
+                        show_masks=show_masks,
                     )
                     if writer is None:
                         h, w = overlay.shape[:2]

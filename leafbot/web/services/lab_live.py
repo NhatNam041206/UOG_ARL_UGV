@@ -234,6 +234,7 @@ def apply_live_settings(
     raw_overlay: bool | None = None,
     display_mode: str | None = None,
     show_labels: bool | None = None,
+    show_masks: bool | None = None,
 ) -> dict[str, Any]:
     if pacing not in VALID_PACING:
         raise LabError(422, "pacing must be 'realtime' or 'fast'.")
@@ -284,6 +285,7 @@ def apply_live_settings(
                 raw_overlay=raw_overlay,
                 display_mode=display_mode,
                 show_labels=show_labels,
+                show_masks=show_masks,
             )
             lab.current = {"model_id": model_id, "source": source_spec, "config": candidate}
             return {
@@ -307,10 +309,16 @@ def apply_live_settings(
                     error = f"{error} (restoring the previous session also failed: {exc2})"
             return {"applied": "fallback", "error": error, "live": live.status()}
 
-    if display_mode is not None or show_labels is not None or raw_overlay is not None:
+    if (
+        display_mode is not None
+        or show_labels is not None
+        or show_masks is not None
+        or raw_overlay is not None
+    ):
         live.set_display_options(
             display_mode=display_mode,  # type: ignore[arg-type]
             show_labels=show_labels,
+            show_masks=show_masks,
             raw_overlay=raw_overlay,
         )
     live.queue_apply(model_id, candidate)

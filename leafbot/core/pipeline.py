@@ -6,28 +6,60 @@ import queue
 import threading
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
+
+import numpy as np
 
 from leafbot.confidence.calibrate import Calibrator, load_calibrator
 from leafbot.confidence.reject import RejectPolicy, apply_confidence_and_reject
 from leafbot.core.config import PipelineConfig
 from leafbot.core.registry import (
+    CLASSIFIERS,
     DETECTORS,
     GUARDS,
+    HEALTH,
     POST_STAGES,
     PREPROCESSORS,
     ROIS,
+    SEGMENTERS,
     SINKS,
     SOURCES,
     TRACKERS,
     register_builtin_plugins,
 )
 from leafbot.core.timing import time_stage
-from leafbot.core.types import Frame, FrameResult
+from leafbot.core.types import (
+    Detection,
+    Frame,
+    FrameResult,
+    HealthResult,
+    MaskResult,
+    SpeciesResult,
+)
 from leafbot.crops.selector import select_crops
 from leafbot.postprocess.filters import apply_postprocess
 
 _SENTINEL: object = object()
+
+
+@dataclass
+class _CachedHeavy:
+    """Per-track cached L2-L4 results."""
+
+    frame_idx: int
+    species: SpeciesResult | None = None
+    mask_result: MaskResult | None = None
+    health: HealthResult | None = None
+
+
+def _crop_box_bgr(image: np.ndarray, box: tuple[float, float, float, float]) -> np.ndarray:
+    h, w = image.shape[:2]
+    x1 = max(0, min(w - 1, int(round(box[0]))))
+    y1 = max(0, min(h - 1, int(round(box[1]))))
+    x2 = max(x1 + 1, min(w, int(round(box[2]))))
+    y2 = max(y1 + 1, min(h, int(round(box[3]))))
+    return image[y1:y2, x1:x2]
 
 
 class Pipeline:
@@ -61,6 +93,27 @@ class Pipeline:
         self.detector.load(cfg.detector.model_dump())
         if warmup_frames > 0:
             self.detector.warmup(warmup_frames)
+
+        # Heavy L2-L4 stages are instantiated and loaded only when level >= L2 (L1 unchanged).
+        self.classifier: Any | None = None
+        self.segmenter: Any | None = None
+        self.health: Any | None = None
+        self._heavy_cache: dict[int, _CachedHeavy] = {}
+        if cfg.level in {"L2", "L3", "L4"}:
+            self.classifier = CLASSIFIERS.create(cfg.classifier.type, cfg.classifier)
+            self.classifier.load(cfg.classifier.model_dump())
+            if warmup_frames > 0:
+                self.classifier.warmup(min(2, warmup_frames))
+        if cfg.level in {"L3", "L4"}:
+            self.segmenter = SEGMENTERS.create(cfg.segmenter.type, cfg.segmenter)
+            self.segmenter.load(cfg.segmenter.model_dump())
+            if warmup_frames > 0:
+                self.segmenter.warmup(min(2, warmup_frames))
+        if cfg.level == "L4":
+            self.health = HEALTH.create(cfg.health.type, cfg.health)
+            self.health.load(cfg.health.model_dump())
+            if warmup_frames > 0:
+                self.health.warmup(min(2, warmup_frames))
 
         self.dropped_frames: int = 0
         self.processed_frames: int = 0
@@ -132,6 +185,10 @@ class Pipeline:
             with time_stage(timings_ms, "persistence"):
                 detections = self.persistence.evaluate(detections, pre_frame)
 
+        # Heavy L2-L4 stages run only when level >= L2 (L1 path & timing keys stay untouched).
+        if self.cfg.level != "L1":
+            self._run_heavy_stages(pre_frame, detections, timings_ms)
+
         with time_stage(timings_ms, "crops"):
             selected_crops = select_crops(
                 pre_frame,
@@ -151,6 +208,10 @@ class Pipeline:
             timings_ms=timings_ms,
             backend=self.detector.name,
             crops=selected_crops,
+            level=self.cfg.level,
+            classifier_name=self.classifier.name if self.classifier is not None else None,
+            segmenter_name=self.segmenter.name if self.segmenter is not None else None,
+            health_name=self.health.name if self.health is not None else None,
         )
 
         with time_stage(timings_ms, "sinks"):
@@ -265,8 +326,114 @@ class Pipeline:
         """Signal an active pipeline loop to stop cleanly."""
         self._stop_event.set()
 
+    def _run_heavy_stages(
+        self,
+        pre_frame: Frame,
+        detections: list[Detection],
+        timings_ms: dict[str, float],
+    ) -> None:
+        """Run L2-L4 stages synchronously with a per-track cache (schedule.every_n_frames)."""
+        sched = self.cfg.schedule
+        frame_idx = self.processed_frames
+
+        # Evict stale tracks from cache
+        stale_ids = [
+            tid
+            for tid, entry in self._heavy_cache.items()
+            if (frame_idx - entry.frame_idx) > sched.cache_ttl_frames
+        ]
+        for tid in stale_ids:
+            self._heavy_cache.pop(tid, None)
+
+        candidates = [d for d in detections if d.status != "rejected"]
+        candidates.sort(
+            key=lambda d: float(d.score_cal if d.score_cal is not None else d.score_raw),
+            reverse=True,
+        )
+        candidates = candidates[: sched.max_leaves_per_frame]
+
+        due: list[Detection] = []
+        for det in candidates:
+            tid = det.track_id
+            if tid is None:
+                due.append(det)
+                continue
+            cached = self._heavy_cache.get(tid)
+            if cached is None:
+                if sched.on_new_track or (frame_idx % sched.every_n_frames == 0):
+                    due.append(det)
+                continue
+            age = frame_idx - cached.frame_idx
+            if age >= sched.every_n_frames:
+                due.append(det)
+            else:
+                det.species = cached.species
+                det.mask_result = cached.mask_result
+                if cached.mask_result is not None:
+                    det.mask = cached.mask_result.mask
+                det.health = cached.health
+                det.heavy_cache_age = age
+
+        if not due:
+            return
+
+        # Stage 2: Classifier (L2+)
+        if self.classifier is not None:
+            with time_stage(timings_ms, "classifier"):
+                crops = [_crop_box_bgr(pre_frame.image, d.box_xyxy) for d in due]
+                sp_results = self.classifier.classify(crops)
+                for det, sp in zip(due, sp_results, strict=False):
+                    det.species = sp
+                    det.heavy_cache_age = 0
+
+        # Stage 3: Box-prompted Segmenter (L3+), coffee leaves only, one encode per keyframe
+        if self.segmenter is not None:
+            coffee_due = [d for d in due if d.species is not None and d.species.species == "coffee"]
+            if coffee_due:
+                with time_stage(timings_ms, "segmenter"):
+                    boxes = [d.box_xyxy for d in coffee_due]
+                    mask_results = self.segmenter.segment(pre_frame.image, boxes)
+                    for det, mres in zip(coffee_due, mask_results, strict=False):
+                        det.mask_result = mres
+                        det.mask = mres.mask
+                        if mres.status == "rejected":
+                            det.status = "rejected"
+                            det.reject_reason = mres.reason or "LOW_MASK_QUALITY"
+
+        # Stage 4: Health stub (L4), accepted coffee masks only
+        if self.health is not None:
+            health_due = [
+                d
+                for d in due
+                if d.species is not None
+                and d.species.species == "coffee"
+                and d.mask_result is not None
+                and d.mask_result.status == "accepted"
+            ]
+            if health_due:
+                with time_stage(timings_ms, "health"):
+                    boxes = [d.box_xyxy for d in health_due]
+                    masks = [d.mask_result.mask for d in health_due if d.mask_result is not None]
+                    h_results = self.health.assess(pre_frame.image, boxes, masks)
+                    for det, hres in zip(health_due, h_results, strict=False):
+                        det.health = hres
+
+        # Store fresh heavy results in per-track cache
+        for det in due:
+            if det.track_id is not None:
+                self._heavy_cache[det.track_id] = _CachedHeavy(
+                    frame_idx=frame_idx,
+                    species=det.species,
+                    mask_result=det.mask_result,
+                    health=det.health,
+                )
+
     def close(self) -> None:
-        """Release source and all sinks cleanly."""
+        """Release source, heavy stages, and all sinks cleanly."""
         self.source.close()
+        for plugin in (self.classifier, self.segmenter, self.health):
+            close_fn = getattr(plugin, "close", None)
+            if callable(close_fn):
+                close_fn()
         for sink in self.sinks:
             sink.close()

@@ -14,14 +14,17 @@ from pydantic import BaseModel
 from leafbot.core.config import (
     ConfidenceConfig,
     CropsConfig,
+    HeavyScheduleConfig,
     PipelineConfig,
     PostprocessConfig,
 )
 from leafbot.core.registry import (
+    CLASSIFIERS,
     DETECTORS,
     GUARDS,
     PREPROCESSORS,
     ROIS,
+    SEGMENTERS,
     SINKS,
     SOURCES,
     TRACKERS,
@@ -34,27 +37,12 @@ LAB_SCHEMA_VERSION = 1
 # Fields that identify a plugin choice or a toggle; they are not shown as parameters.
 _NON_PARAM_FIELDS = frozenset({"type", "enabled", "method"})
 
-# Stages of PipelineConfig that exist in code but are not built yet (greyed in the UI).
+# Stages of PipelineConfig that exist in code as stubs/planned (greyed in the UI).
 PLANNED_MODULES: tuple[dict[str, str], ...] = (
-    {
-        "id": "classifier",
-        "label": "Leaf-side classifier (T2, upper/lower)",
-        "reason": "Not built yet: V2 in the work catalogue (DINOv2-Small + logistic head).",
-    },
-    {
-        "id": "segmenter",
-        "label": "Leaf instance segmenter (L3)",
-        "reason": "Not built yet: no segmenter plugin is registered.",
-    },
     {
         "id": "disease",
         "label": "Disease / appearance head (L4a)",
-        "reason": "Not built yet and blocked on dataset fitness (G2); not part of the Lab scope.",
-    },
-    {
-        "id": "pipeline_level",
-        "label": "Pipeline level (L1-L4)",
-        "reason": "Not built yet: PipelineConfig has no level selector in this repository.",
+        "reason": "Stub only: L4 disease head is blocked on dataset fitness (G2).",
     },
 )
 
@@ -200,7 +188,22 @@ def build_capabilities() -> dict[str, Any]:
     preprocess_mod["custom_step_choices"] = [
         name for name in PREPROCESSORS.names() if name not in {"none", "preset", "compose"}
     ]
+    level_mod: dict[str, Any] = {
+        "id": "level",
+        "label": "Pipeline level (L1-L4)",
+        "kind": "stage",
+        "status": "built",
+        "reason": None,
+        "toggleable": False,
+        "enabled": None,
+        "choosable": True,
+        "choices": ["L1", "L2", "L3", "L4"],
+        "params_by_choice": {lvl: [] for lvl in ("L1", "L2", "L3", "L4")},
+        "params": [],
+        "default": defaults.level,
+    }
     modules: list[dict[str, Any]] = [
+        level_mod,
         _stage_module("source", "Source", SOURCES, toggle=False, default_enabled=None),
         preprocess_mod,
         _stage_module("roi", "ROI", ROIS, toggle=False, default_enabled=None),
@@ -221,6 +224,21 @@ def build_capabilities() -> dict[str, Any]:
             toggle=True,
             default_enabled=bool(defaults.guard.enabled),
         ),
+        _stage_module(
+            "classifier",
+            "Stage 2 classifier (L2)",
+            CLASSIFIERS,
+            toggle=False,
+            default_enabled=None,
+        ),
+        _stage_module(
+            "segmenter",
+            "Leaf instance segmenter (L3)",
+            SEGMENTERS,
+            toggle=False,
+            default_enabled=None,
+        ),
+        _fixed_module("schedule", "Heavy stage schedule (L2-L4)", HeavyScheduleConfig),
         _fixed_module("crops", "Crop selector", CropsConfig),
         _stage_module("sinks", "Output sinks", SINKS, toggle=False, default_enabled=None),
     ]

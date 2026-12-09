@@ -1,0 +1,39 @@
+# Live webcam L3 demo: OpenVINO INT8 YOLO26n + DEMO passthrough coffee classifier + GrabCut mask.
+# Heavy L2-L3 stages run on every new track ID and every 15 frames via the synchronous track cache.
+# Press Ctrl+C in the terminal to stop.
+level: L3
+source: {type: camera, device: 0, width: 640, height: 480}
+preprocess: {method: none}
+roi: {type: full}
+detector:
+  type: openvino
+  weights: models/yolo26n_512_ov_int8/model.xml
+  imgsz: 512
+  conf: 0.25
+  iou: 0.65
+  device: CPU
+  num_threads: 6
+  performance_hint: LATENCY
+  precision: int8
+  license: AGPL-3.0
+postprocess: {min_box_px: 24, nms_iou: 0.6}
+tracker: {type: bytetrack, enabled: true}
+confidence: {calibrator: models/yolo26n_512_ov_int8/calibrator.json, accept_threshold: 0.55}
+guard: {type: leafness, enabled: false}
+classifier:
+  type: passthrough_coffee
+segmenter:
+  type: classical_grabcut
+  iters: 3
+  max_box_side: 160
+  pad_frac: 0.1
+  use_green_prior: true
+  min_mask_quality: 0.15
+  min_leaf_area_px: 200
+schedule:
+  every_n_frames: 15
+  on_new_track: true
+  max_leaves_per_frame: 5
+  cache_ttl_frames: 45
+sinks: [{type: overlay, show: true}]
+mode: realtime

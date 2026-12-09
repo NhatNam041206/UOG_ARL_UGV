@@ -28,6 +28,7 @@ def test_capabilities_endpoint_lists_every_pipeline_stage(client: TestClient) ->
     assert resp.status_code == 200
     modules = _by_id(resp.json())
     for stage in (
+        "level",
         "source",
         "preprocess",
         "roi",
@@ -36,6 +37,9 @@ def test_capabilities_endpoint_lists_every_pipeline_stage(client: TestClient) ->
         "tracker",
         "confidence",
         "guard",
+        "classifier",
+        "segmenter",
+        "schedule",
         "crops",
         "sinks",
     ):
@@ -54,7 +58,7 @@ def test_toggleable_modules_are_the_ones_with_an_enabled_flag() -> None:
 
 def test_planned_modules_are_greyed_with_a_reason() -> None:
     modules = _by_id(build_capabilities())
-    for planned in ("classifier", "segmenter", "disease", "pipeline_level"):
+    for planned in ("disease",):
         assert modules[planned]["kind"] == "planned"
         assert modules[planned]["status"] == "not_built"
         assert modules[planned]["reason"]

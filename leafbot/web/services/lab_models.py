@@ -136,6 +136,19 @@ def inspect_config_models(
                     f"confidence.calibrator: {raw_cal} (model file missing; searched {models_dir})"
                 )
 
+    seg = resolved.get("segmenter")
+    if isinstance(seg, dict):
+        raw_seg_w = seg.get("weights")
+        if isinstance(raw_seg_w, str) and raw_seg_w.strip():
+            checked_any = True
+            target, ok = resolve_model_file(raw_seg_w, models_dir=models_dir, repo_root=repo_root)
+            if ok and target is not None:
+                seg["weights"] = str(target)
+            else:
+                missing.append(
+                    f"segmenter.weights: {raw_seg_w} (model file missing; searched {models_dir})"
+                )
+
     status = "missing" if missing else ("ok" if checked_any else "not_required")
     return {
         "model_status": status,

@@ -11,6 +11,7 @@ from leafbot.core.registry import SINKS
 from leafbot.core.types import FrameResult
 
 OUTPUT_SCHEMA_VERSION = 1
+OUTPUT_SCHEMA_V2 = 2
 
 
 class JsonlSinkConfig(StrictConfig):
@@ -22,7 +23,8 @@ class JsonlSinkConfig(StrictConfig):
 
 
 def frame_result_to_record(result: FrameResult) -> dict[str, Any]:
-    """Serialize a FrameResult into the versioned JSON contract (design plan section 2.3)."""
+    """Serialize a FrameResult into versioned JSON (schema 1 at L1, schema 2 at L2+)."""
+    is_v2 = result.level != "L1"
     leaves: list[dict[str, Any]] = []
     for det in result.detections:
         conf = det.score_cal if det.score_cal is not None else det.score_raw
@@ -34,10 +36,45 @@ def frame_result_to_record(result: FrameResult) -> dict[str, Any]:
         }
         if det.reject_reason is not None:
             leaf_item["reason"] = det.reject_reason
+
+        if is_v2:
+            if det.species is not None:
+                leaf_item["species"] = det.species.species
+                leaf_item["species_conf"] = (
+                    round(float(det.species.species_conf), 4)
+                    if det.species.species_conf is not None
+                    else None
+                )
+                leaf_item["species_status"] = det.species.status
+                if det.species.demo:
+                    leaf_item["species_demo"] = True
+                if det.species.ood_score is not None:
+                    leaf_item["ood_score"] = round(float(det.species.ood_score), 4)
+            if det.mask_result is not None:
+                leaf_item["leaf_area_px"] = int(det.mask_result.leaf_area_px)
+                leaf_item["mask_quality"] = round(float(det.mask_result.mask_quality), 4)
+                leaf_item["mask_status"] = det.mask_result.status
+                if det.mask_result.reason is not None:
+                    leaf_item["mask_reason"] = det.mask_result.reason
+                if det.mask_result.rle is not None:
+                    leaf_item["mask_rle"] = det.mask_result.rle
+            if det.health is not None:
+                leaf_item["disease"] = list(det.health.disease.diseases)
+                leaf_item["disease_scores"] = {
+                    k: round(float(v), 4) for k, v in det.health.disease.scores.items()
+                }
+                leaf_item["disease_conf"] = round(float(det.health.disease.disease_conf), 4)
+                leaf_item["severity_pct"] = round(float(det.health.severity.severity_pct), 2)
+                leaf_item["severity_grade"] = int(det.health.severity.severity_grade)
+                leaf_item["health_status"] = det.health.status
+                if det.health.reason is not None:
+                    leaf_item["health_reason"] = det.health.reason
+            if det.heavy_cache_age is not None:
+                leaf_item["cache_age_frames"] = int(det.heavy_cache_age)
         leaves.append(leaf_item)
 
     record: dict[str, Any] = {
-        "schema": OUTPUT_SCHEMA_VERSION,
+        "schema": OUTPUT_SCHEMA_V2 if is_v2 else OUTPUT_SCHEMA_VERSION,
         "frame_id": result.frame.frame_id,
         "ts": round(float(result.frame.timestamp), 6),
         "session": result.frame.session_id,
@@ -48,6 +85,15 @@ def frame_result_to_record(result: FrameResult) -> dict[str, Any]:
     }
     if result.frame_reject_reason is not None:
         record["reason"] = result.frame_reject_reason
+    if is_v2:
+        record["level"] = result.level
+        record["timings_ms"] = {k: round(float(v), 3) for k, v in result.timings_ms.items()}
+        if result.classifier_name:
+            record["classifier"] = result.classifier_name
+        if result.segmenter_name:
+            record["segmenter"] = result.segmenter_name
+        if result.health_name:
+            record["health"] = result.health_name
     return record
 
 

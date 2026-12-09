@@ -97,7 +97,15 @@
   }
 
   // Choice key per module: the field that names the plugin in the config.
-  const CHOICE_KEY = { preprocess: "method", roi: "type", detector: "type", tracker: "type", guard: "type" };
+  const CHOICE_KEY = {
+    preprocess: "method",
+    roi: "type",
+    detector: "type",
+    tracker: "type",
+    guard: "type",
+    classifier: "type",
+    segmenter: "type",
+  };
 
   function currentChoice(mod) {
     const key = CHOICE_KEY[mod.id];
@@ -154,6 +162,20 @@
         label.appendChild(box);
         label.appendChild(document.createTextNode(" Enabled"));
         controls.appendChild(label);
+      }
+      if (mod.id === "level" && mod.choices.length) {
+        const field = el("div", { class: "field" });
+        field.appendChild(el("label", { for: "choice-level" }, "Depth level"));
+        const select = el("select", { id: "choice-level" });
+        for (const lvl of mod.choices) {
+          select.appendChild(el("option", { value: lvl }, lvl));
+        }
+        select.value = (state.config && state.config.level) || mod.default || "L1";
+        select.addEventListener("change", function () {
+          onLevelChange(select.value);
+        });
+        field.appendChild(select);
+        controls.appendChild(field);
       }
       if (CHOICE_KEY[mod.id] && mod.choices.length) {
         const field = el("div", { class: "field" });
@@ -255,6 +277,33 @@
     }
   }
 
+  function onLevelChange(level) {
+    if (!state.config) state.config = {};
+    state.config.level = level;
+    const clsType = (state.config.classifier && state.config.classifier.type) || "none";
+    const segType = (state.config.segmenter && state.config.segmenter.type) || "none";
+    const hltType = (state.config.health && state.config.health.type) || "none";
+    if (level === "L1") {
+      state.config.classifier = { type: "none" };
+      state.config.segmenter = { type: "none" };
+      state.config.health = { type: "none" };
+    } else if (level === "L2") {
+      if (clsType === "none") state.config.classifier = { type: "passthrough_coffee" };
+      state.config.segmenter = { type: "none" };
+      state.config.health = { type: "none" };
+    } else if (level === "L3") {
+      if (clsType === "none") state.config.classifier = { type: "passthrough_coffee" };
+      if (segType === "none") state.config.segmenter = { type: "classical_grabcut" };
+      state.config.health = { type: "none" };
+    } else if (level === "L4") {
+      if (clsType === "none") state.config.classifier = { type: "passthrough_coffee" };
+      if (segType === "none") state.config.segmenter = { type: "classical_grabcut" };
+      if (hltType === "none") state.config.health = { type: "dummy_health" };
+    }
+    setFormDirty(true, "Level changed to " + level + " — click Apply changes or Start");
+    renderModules();
+  }
+
   function onChoiceChange(mod, choice) {
     const key = CHOICE_KEY[mod.id];
     const previous = state.config[mod.id] || {};
@@ -302,6 +351,11 @@
     const cfg = JSON.parse(JSON.stringify(state.config || {}));
     for (const mod of state.caps.modules) {
       if (mod.kind !== "stage" || mod.id === "source" || mod.id === "sinks") continue;
+      if (mod.id === "level") {
+        const select = $("choice-level");
+        if (select) cfg.level = select.value;
+        continue;
+      }
       if (mod.toggleable) {
         const box = $("tog-" + mod.id);
         if (box) setDotted(cfg, mod.id + ".enabled", box.checked);
@@ -472,6 +526,7 @@
   function liveBody() {
     const mode = $("lab-display-mode") ? $("lab-display-mode").value : "passed+uncertain";
     const labels = $("lab-show-labels") ? $("lab-show-labels").checked : true;
+    const masks = $("lab-show-masks") ? $("lab-show-masks").checked : true;
     return {
       source: $("lab-source").value.trim(),
       model_id: $("lab-model").value || null,
@@ -480,6 +535,7 @@
       loop_video: $("lab-loop").checked,
       display_mode: mode,
       show_labels: labels,
+      show_masks: masks,
       raw_overlay: mode === "raw",
     };
   }
@@ -1304,12 +1360,13 @@
   async function applyDisplayOptions() {
     const mode = $("lab-display-mode") ? $("lab-display-mode").value : "passed+uncertain";
     const labels = $("lab-show-labels") ? $("lab-show-labels").checked : true;
+    const masks = $("lab-show-masks") ? $("lab-show-masks").checked : true;
     if ($("lab-raw")) $("lab-raw").checked = mode === "raw";
     if (state.lastPayload) renderMetrics(state.lastPayload);
     try {
       await UI.apiJson(
         API + "/live/overlay",
-        jsonOpts("POST", { display_mode: mode, show_labels: labels })
+        jsonOpts("POST", { display_mode: mode, show_labels: labels, show_masks: masks })
       );
       if (state.streamOn) {
         $("lab-stream").src = "/api/live/stream.mjpg?t=" + Date.now();
@@ -1955,6 +2012,9 @@
       if ($("lab-show-labels") && thrInfo && thrInfo.show_labels !== undefined) {
         $("lab-show-labels").checked = Boolean(thrInfo.show_labels);
       }
+      if ($("lab-show-masks") && thrInfo && thrInfo.show_masks !== undefined) {
+        $("lab-show-masks").checked = Boolean(thrInfo.show_masks);
+      }
       const settings = await UI.apiJson(API + "/live/settings");
       state.statusActive = Boolean(settings.live && settings.live.active);
       $("lab-source").value = settings.source || "camera:0";
@@ -2011,6 +2071,7 @@
     $("btn-snap-undo").addEventListener("click", undoSnapshotDelete);
     $("lab-display-mode").addEventListener("change", applyDisplayOptions);
     $("lab-show-labels").addEventListener("change", applyDisplayOptions);
+    if ($("lab-show-masks")) $("lab-show-masks").addEventListener("change", applyDisplayOptions);
     $("lab-raw").addEventListener("change", toggleRawOverlay);
     $("btn-thr-reset").addEventListener("click", resetThresholdsToProfile);
     $("btn-thr-save").addEventListener("click", saveThresholdsIntoProfile);
