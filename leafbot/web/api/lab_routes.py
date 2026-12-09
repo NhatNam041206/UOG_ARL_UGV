@@ -347,10 +347,15 @@ def build_lab_router() -> APIRouter:
         def _start() -> dict[str, Any]:
             if body.pacing not in VALID_PACING:
                 raise LabError(422, "pacing must be 'realtime' or 'fast'.")
-            candidate = build_candidate(
-                body.config, body.source, live, lab=lab, require_models_present=True
-            )
             chosen_model = body.model_id or ""
+            candidate = build_candidate(
+                body.config,
+                body.source,
+                live,
+                lab=lab,
+                model_id=chosen_model or None,
+                require_models_present=True,
+            )
             try:
                 live.start_with_config(
                     body.source,
@@ -367,7 +372,7 @@ def build_lab_router() -> APIRouter:
             except Exception as exc:
                 raise HTTPException(status_code=400, detail=f"Could not start: {exc}") from exc
             lab.current = {"model_id": chosen_model, "source": body.source, "config": candidate}
-            return live.status()
+            return {**live.status(), "config": candidate}
 
         return _live_call(_start)
 

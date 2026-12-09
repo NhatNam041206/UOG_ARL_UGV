@@ -41,9 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_ROOT = Path("~/leafbot-run/artifacts/data/training/wsl_v2")
 DEFAULT_NEG_ROOT = Path("datasets_v2/negatives")
 DEFAULT_MANIFEST = REPO_ROOT / "datasets" / "negatives_manifest.csv"
-DEFAULT_OV_XML = Path(
-    "~/leafbot-run/artifacts/runs/bench_i1/exports/yolo26n_512/ov_int8/model.xml"
-)
+DEFAULT_OV_XML = Path("~/leafbot-run/artifacts/runs/bench_i1/exports/yolo26n_512/ov_int8/model.xml")
 DEFAULT_OV_CAL = Path(
     "~/leafbot-run/artifacts/runs/bench_i1/eval/yolo26n_512_ov_int8/calibrator.json"
 )

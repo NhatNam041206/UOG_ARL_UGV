@@ -49,6 +49,7 @@ def render_overlay(
     *,
     display_mode: DisplayMode | None = None,
     show_labels: bool = True,
+    detector_label: str | None = None,
 ) -> np.ndarray:
     """Draw boxes, track IDs, confidence, reject reasons, and FPS HUD onto a frame copy.
 
@@ -56,7 +57,9 @@ def render_overlay(
     labels so existing CLI and regression outputs remain byte-identical.
     """
     if display_mode == "raw":
-        return render_raw_vs_guarded_overlay(result, show_labels=show_labels)
+        return render_raw_vs_guarded_overlay(
+            result, show_labels=show_labels, detector_label=detector_label
+        )
 
     canvas = result.frame.image.copy()
     accepted_count = sum(1 for d in result.detections if d.status == "accepted")
@@ -105,8 +108,9 @@ def render_overlay(
 
     total_ms = float(result.timings_ms.get("total", 0.0))
     fps = 1000.0 / total_ms if total_ms > 0.0 else 0.0
+    backend_text = detector_label if detector_label else result.backend
     hud_lines = [
-        f"FPS: {fps:.1f} ({total_ms:.1f} ms) | {result.backend}",
+        f"FPS: {fps:.1f} ({total_ms:.1f} ms) | {backend_text}",
         f"STATUS: {result.frame_status} | LEAVES: {accepted_count}/{len(result.detections)}",
     ]
     for idx, text in enumerate(hud_lines):
@@ -127,6 +131,7 @@ def render_raw_vs_guarded_overlay(
     result: FrameResult,
     *,
     show_labels: bool = True,
+    detector_label: str | None = None,
 ) -> np.ndarray:
     """Render side-by-side raw detector boxes (left) beside the guarded overlay (right)."""
     raw_canvas = result.frame.image.copy()
@@ -162,7 +167,7 @@ def render_raw_vs_guarded_overlay(
         cv2.LINE_AA,
     )
 
-    guarded_canvas = render_overlay(result, show_labels=show_labels)
+    guarded_canvas = render_overlay(result, show_labels=show_labels, detector_label=detector_label)
     divider = np.full((raw_canvas.shape[0], 2, 3), 255, dtype=np.uint8)
     return np.hstack([raw_canvas, divider, guarded_canvas])
 

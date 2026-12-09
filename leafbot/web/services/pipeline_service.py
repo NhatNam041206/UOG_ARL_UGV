@@ -97,9 +97,11 @@ class PipelineService:
         configs_root: Path | None = None,
         providers: list[str] | None = None,
         cpu_only: bool | None = None,
+        models_dir: Path | None = None,
     ) -> None:
         register_builtin_plugins()
         self.store = store
+        self.models_dir: Path | None = Path(models_dir) if models_dir is not None else None
         self.configs_root = (
             configs_root
             if configs_root is not None
@@ -302,9 +304,42 @@ class PipelineService:
         mode: str = "sync",
         overrides: dict[str, Any] | None = None,
     ) -> tuple[ModelEntry, PipelineConfig]:
-        """Build a validated `PipelineConfig` from a registered `model_id` and UI overrides."""
-        entry = self.get_eligible_model(model_id)
-        det_cfg = self._detector_config_for_entry(entry)
+        """Build a validated `PipelineConfig` from a registry or `local:` model ID and overrides."""
+        if model_id.startswith("local:"):
+            from leafbot.web.services.lab_models import (
+                build_local_detector_config,
+                resolve_models_dir,
+            )
+
+            mdir = resolve_models_dir(self.models_dir)
+            try:
+                det_cfg, match = build_local_detector_config(
+                    model_id,
+                    models_dir=mdir,
+                    pipeline_svc=self,
+                )
+            except Exception as exc:
+                raise KeyError(str(exc)) from exc
+            measured_map = (match.get("measured") or {}).get("map_50")
+            entry = ModelEntry(
+                id=model_id,
+                family=str(match.get("detector_type") or "onnx"),
+                size=str(match.get("precision") or "local"),
+                imgsz=int(match.get("input_size") or 640),
+                run_id="local",
+                status="done",
+                weights_pt=str(match.get("weights") or ""),
+                sha256="local",
+                dataset_version=str(match.get("dataset_version") or "local"),
+                calibrator=match.get("calibrator"),
+                val_metrics={"map_50": float(measured_map)}
+                if isinstance(measured_map, (int, float))
+                else {},
+                license=str(match.get("license") or "check model README"),
+            )
+        else:
+            entry = self.get_eligible_model(model_id)
+            det_cfg = self._detector_config_for_entry(entry)
 
         ov = copy.deepcopy(overrides or {})
         raw: dict[str, Any] = {
@@ -364,6 +399,10 @@ class PipelineService:
                     if allowed_key in ov["detector"]:
                         if self._cpu_only and allowed_key == "providers":
                             continue
+                        raw["detector"][allowed_key] = ov["detector"][allowed_key]
+            elif det_type == "openvino":
+                for allowed_key in ("conf", "iou", "max_det", "num_threads", "performance_hint"):
+                    if allowed_key in ov["detector"]:
                         raw["detector"][allowed_key] = ov["detector"][allowed_key]
 
         # TTA toggle wraps the registered detector in the registered `tta` plugin

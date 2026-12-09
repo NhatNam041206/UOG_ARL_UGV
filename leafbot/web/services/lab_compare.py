@@ -23,7 +23,12 @@ from leafbot.core.types import Frame, FrameResult
 from leafbot.sinks.jsonl import frame_result_to_record
 from leafbot.sinks.overlay import DisplayMode, render_overlay
 from leafbot.web.services.lab_context import LabContext
-from leafbot.web.services.lab_models import describe_models, inspect_config_models
+from leafbot.web.services.lab_models import (
+    apply_model_override,
+    describe_actual_detector,
+    enforce_cpu_only,
+    inspect_config_models,
+)
 from leafbot.web.services.lab_store import LabError
 from leafbot.web.services.pipeline_service import PipelineService
 from leafbot.web.services.profiles_service import diff_configs, validate_config
@@ -54,7 +59,9 @@ def _resolve_profile_side(
         effective_model = model_id or rec["meta"].get("model_id")
 
     if effective_model:
-        base_cfg = _apply_model_override(base_cfg, effective_model, lab, pipeline_svc)
+        base_cfg = apply_model_override(
+            base_cfg, effective_model, models_dir=lab.models_dir, pipeline_svc=pipeline_svc
+        )
 
     minfo = inspect_config_models(
         base_cfg, models_dir=lab.models_dir, repo_root=lab.profiles.repo_root
@@ -63,60 +70,6 @@ def _resolve_profile_side(
         raise LabError(400, "; ".join(minfo["missing_files"]))
     resolved_cfg = validate_config(minfo["resolved_config"])
     return profile_name, resolved_cfg, effective_model
-
-
-def _apply_model_override(
-    config: dict[str, Any],
-    model_id: str,
-    lab: LabContext,
-    pipeline_svc: PipelineService,
-) -> dict[str, Any]:
-    """Patch `config['detector']` (and calibrator if present) from a registry or local model."""
-    out = copy.deepcopy(config)
-    if model_id.startswith("local:"):
-        listing = describe_models(pipeline_svc, models_dir=lab.models_dir)["models"]
-        match = next((m for m in listing if m["id"] == model_id), None)
-        if match is None:
-            raise LabError(404, f"Local model '{model_id}' not found in {lab.models_dir}.")
-        det_type = match["detector_type"]
-        det_cfg: dict[str, Any] = {"type": det_type, "weights": match["weights"]}
-        if match.get("input_size"):
-            det_cfg["imgsz"] = int(match["input_size"])
-        if det_type == "openvino":
-            det_cfg["device"] = "CPU"
-        out["detector"] = det_cfg
-        if match.get("calibrator"):
-            out.setdefault("confidence", {})["calibrator"] = match["calibrator"]
-        return out
-
-    _, model_cfg = pipeline_svc.build_pipeline_config(
-        model_id,
-        source={"type": "image", "path": "memory.png"},
-        sinks=[],
-        mode="sync",
-    )
-    model_dump = model_cfg.model_dump(mode="json")
-    out["detector"] = model_dump["detector"]
-    if model_dump.get("confidence", {}).get("calibrator"):
-        out.setdefault("confidence", {})["calibrator"] = model_dump["confidence"]["calibrator"]
-    return out
-
-
-def _enforce_cpu_only(cfg: dict[str, Any], pipeline_svc: PipelineService) -> dict[str, Any]:
-    """Honor `LEAFBOT_WEB_CPU_ONLY` inside A/B comparison runs."""
-    if not getattr(pipeline_svc, "_cpu_only", False):
-        return cfg
-    patched = copy.deepcopy(cfg)
-    det = patched.get("detector")
-    if isinstance(det, dict):
-        dtype = det.get("type")
-        if dtype == "onnx":
-            det["providers"] = ["CPUExecutionProvider"]
-        elif dtype == "openvino":
-            det["device"] = "CPU"
-        elif dtype in {"yolo_ultralytics", "rfdetr", "mmdet"}:
-            det["device"] = "cpu"
-    return patched
 
 
 def _summarize_single_result(result: FrameResult) -> dict[str, Any]:
@@ -155,7 +108,7 @@ def _run_image_side(
     show_labels: bool,
     pipeline_svc: PipelineService,
 ) -> dict[str, Any]:
-    cfg_dict = _enforce_cpu_only(config_dict, pipeline_svc)
+    cfg_dict = enforce_cpu_only(config_dict, pipeline_svc)
     cfg_dict = {
         **cfg_dict,
         "source": {"type": "image", "path": "compare_input.png"},
@@ -172,13 +125,20 @@ def _run_image_side(
             session_id="lab_compare",
             camera_id="upload",
         )
+        actual = describe_actual_detector(pipeline.detector)
         result = pipeline.process_frame(frame)
-        overlay = render_overlay(result, display_mode=display_mode, show_labels=show_labels)
+        overlay = render_overlay(
+            result,
+            display_mode=display_mode,
+            show_labels=show_labels,
+            detector_label=actual["actual_detector_label"],
+        )
         out_png.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(out_png), overlay)
         metrics = _summarize_single_result(result)
         return {
             "detector_type": cfg.detector.type,
+            **actual,
             "guard_enabled": bool(cfg.guard.enabled),
             "metrics": metrics,
         }
@@ -197,7 +157,7 @@ def _run_clip_side(
     show_labels: bool,
     pipeline_svc: PipelineService,
 ) -> dict[str, Any]:
-    cfg_dict = _enforce_cpu_only(config_dict, pipeline_svc)
+    cfg_dict = enforce_cpu_only(config_dict, pipeline_svc)
     cfg_dict = {
         **cfg_dict,
         "source": {"type": "video", "path": str(clip_path), "max_frames": int(max_frames)},
@@ -218,9 +178,15 @@ def _run_clip_side(
     preview_written = False
     t0 = time.perf_counter()
 
+    actual = describe_actual_detector(pipeline.detector)
     try:
         for res in pipeline.iter_results(max_frames=max_frames):
-            overlay = render_overlay(res, display_mode=display_mode, show_labels=show_labels)
+            overlay = render_overlay(
+                res,
+                display_mode=display_mode,
+                show_labels=show_labels,
+                detector_label=actual["actual_detector_label"],
+            )
             if writer is None:
                 h, w = overlay.shape[:2]
                 fps = float(res.frame.meta.get("fps") or 15.0)
@@ -264,6 +230,7 @@ def _run_clip_side(
     )
     return {
         "detector_type": cfg.detector.type,
+        **actual,
         "guard_enabled": bool(cfg.guard.enabled),
         "metrics": {
             "frames": frames_count,

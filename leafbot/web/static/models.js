@@ -41,11 +41,11 @@
   async function loadModels() {
     UI.showBanner("mod-alert", "");
     try {
-      const data = await UI.apiJson("/api/models");
+      const data = await UI.apiJson("/api/models?include_local=true");
       const models = data.models || [];
       const tbody = document.getElementById("mod-body");
       if (models.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="muted">No eligible models found in registry/models.yaml.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="muted">No eligible models found in registry/models.yaml or models/.</td></tr>';
         return;
       }
       tbody.innerHTML = models.map(function (m) {
@@ -55,7 +55,9 @@
         const shaShort = (m.sha256 || "").slice(0, 12);
         const defCell = m.is_default
           ? '<span class="badge ok">Default</span>'
-          : '<button type="button" class="secondary btn-default" data-id="' + UI.escapeHtml(m.id) + '">Set Default</button>';
+          : (m.source === "models_dir"
+              ? '<span class="muted">local</span>'
+              : '<button type="button" class="secondary btn-default" data-id="' + UI.escapeHtml(m.id) + '">Set Default</button>');
         return (
           "<tr>" +
           '<td class="mono">' + UI.escapeHtml(m.id) + "</td>" +

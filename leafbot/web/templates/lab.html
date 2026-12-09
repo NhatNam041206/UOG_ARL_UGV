@@ -79,6 +79,11 @@
         <button id="lab-stop" type="button" class="danger">Stop</button>
       </div>
       <div id="lab-apply-state" class="muted" aria-live="polite"></div>
+      <div class="truth-strip">
+        <span id="lab-actual-detector" class="muted mono">Actual detector: stopped</span>
+        <span id="lab-model-mismatch" class="badge-mismatch hidden" role="status">WARNING: running detector differs from dropdown</span>
+        <span id="lab-dirty-badge" class="badge-dirty hidden" role="status">Unsaved / unapplied changes</span>
+      </div>
       <div id="lab-form-errors" class="alert hidden" role="alert"></div>
     </section>
 

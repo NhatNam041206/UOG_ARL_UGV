@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 from pydantic import Field, model_validator
 
+from leafbot.confidence.photographic_cues import CUE_NAMES, normalise_cue, raw_cues
 from leafbot.core.config import StrictConfig
 from leafbot.core.registry import GUARDS
 from leafbot.core.types import Detection, Frame
@@ -80,6 +81,27 @@ class LeafnessGuardConfig(StrictConfig):
     )
     use_temporal: bool = Field(
         default=True, description="Use track hits (min_hits) and a per-track EMA of the score."
+    )
+
+    # Guard v2: flatness / photographic cue (default off, all weights zero)
+    use_flatness_cue: bool = Field(
+        default=False,
+        description="Compute the flatness/photographic cues (drawings, prints, flat shapes).",
+    )
+    weight_flat_colorvar: float = Field(
+        default=0.0, description="Fusion weight of the local colour variance cue."
+    )
+    weight_flat_edgesoft: float = Field(
+        default=0.0, description="Fusion weight of the soft-edge share cue."
+    )
+    weight_flat_ncolors: float = Field(
+        default=0.0, description="Fusion weight of the distinct-colour entropy cue."
+    )
+    weight_flat_shading: float = Field(
+        default=0.0, description="Fusion weight of the low-frequency shading cue."
+    )
+    weight_flat_satent: float = Field(
+        default=0.0, description="Fusion weight of the saturation entropy cue."
     )
 
     # Working crop size (kept small so 5 boxes stay well under 3 ms on CPU)
@@ -169,6 +191,8 @@ class LeafnessFeatures:
     raw_hsv_foliage_frac: float
     raw_laplacian_var: float
     raw_grad_mag: float
+    flat_cues: tuple[float, ...] = ()
+    raw_flat_cues: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -316,7 +340,7 @@ class LeafnessGuard:
 
         tile = (
             self._extract_working_tile(frame.image, det.box_xyxy)
-            if (self.cfg.use_foliar_color or self.cfg.use_texture_cue)
+            if (self.cfg.use_foliar_color or self.cfg.use_texture_cue or self.cfg.use_flatness_cue)
             else None
         )
 
@@ -330,6 +354,13 @@ class LeafnessGuard:
         else:
             tex_score, lap_v, grad_m = 0.5, 0.0, 0.0
 
+        flat: tuple[float, ...] = ()
+        raw_flat: tuple[float, ...] = ()
+        if self.cfg.use_flatness_cue and tile is not None:
+            raws = raw_cues(tile)
+            raw_flat = tuple(round(raws[name], 5) for name in CUE_NAMES)
+            flat = tuple(round(normalise_cue(name, raws[name]), 6) for name in CUE_NAMES)
+
         return LeafnessFeatures(
             det_score=round(det_score, 6),
             box_score=round(box_score, 6),
@@ -342,6 +373,8 @@ class LeafnessGuard:
             raw_hsv_foliage_frac=round(hsv_f, 4),
             raw_laplacian_var=round(lap_v, 3),
             raw_grad_mag=round(grad_m, 3),
+            flat_cues=flat,
+            raw_flat_cues=raw_flat,
         )
 
     def combine_score(self, features: LeafnessFeatures) -> float:
@@ -353,6 +386,15 @@ class LeafnessGuard:
             + float(self.cfg.weight_color) * features.color_score
             + float(self.cfg.weight_texture) * features.texture_score
         )
+        if features.flat_cues:
+            flat_w = (
+                self.cfg.weight_flat_colorvar,
+                self.cfg.weight_flat_edgesoft,
+                self.cfg.weight_flat_ncolors,
+                self.cfg.weight_flat_shading,
+                self.cfg.weight_flat_satent,
+            )
+            z += sum(float(w) * c for w, c in zip(flat_w, features.flat_cues, strict=True))
         return float(_sigmoid(z))
 
     def apply_temporal(

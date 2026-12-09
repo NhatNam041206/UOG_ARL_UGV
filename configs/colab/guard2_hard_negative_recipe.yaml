@@ -1,0 +1,52 @@
+# Colab-ready hard-negative recipe for the next detector training round (guard v2, section 3).
+# STATUS: prepared, NOT run. No training happens in this repository on the laptop (boss rule,
+# 2026-12-08): training only on Colab with Drive mounted and a GPU. This file is configuration
+# only; the manifest is produced by `python scripts/guard2_colab_recipe.py ...` (reads manifests,
+# not images).
+name: guard2_hard_negative_recipe
+version: "2026-12-09"
+seed: "guard2-recipe-2026-12-09:"
+run_on: colab_only   # Drive mounted AND Colab GPU present; never on the laptop
+
+positives:
+  dataset: wsl_v2
+  split: train          # val and test are never used for training
+  images: 3519          # counted from coco_train.json (measured, guard2 report)
+
+# Leaf crops from wsl_v2 TRAIN ground-truth boxes pasted next to people from COCO images. The
+# pasted rectangle is the label (tight box). Generator logic: scripts/guard2_composite_bench.py
+# `make_composites` (mode adjacent/overlap), here with the TRAIN-dev background pool.
+composites:
+  count: 400
+  backgrounds: coco2017_val negatives, DEV half only, images with a person >= 90x150 px
+  leaf_long_side_frac_of_person_height: [0.25, 0.5]
+  modes: {adjacent: 0.5, overlap: 0.5}
+  label: tight_gt_box_of_pasted_leaf
+  synthetic: true       # label every result obtained on these images as synthetic
+
+# Empty-label (background only) images: 5 to 10 percent of the final training set, no extra
+# `background` class (Ultralytics training tips; research R3 section 2.A4).
+empty_label:
+  share_min: 0.05
+  share_max: 0.10
+  share_default: 0.075
+  # mix of the empty-label images by manifest group (weights sum to 1), DEV halves only
+  mix:
+    easy: 0.30                 # COCO indoor/people scenes
+    hard: 0.15                 # COCO green non-leaf scenes
+    drawings_dtd: 0.20         # textures and prints (real photos)
+    drawings_quickdraw: 0.10   # rendered doodles (synthetic)
+    drawings_procedural: 0.25  # leaf-like drawings, wallpaper, flat green shapes (synthetic)
+  sources:
+    coco_manifest: datasets/negatives_manifest.csv
+    drawings_manifest: datasets/negatives_drawings_manifest.csv
+  locked_halves: [coco test, drawings test, wsl_v2 test]   # never trained on, never tuned on
+
+# What only training can solve (documented in the guard2 report):
+#  - hard negatives with drawings, textures and leaf-like prints that survive the colour/texture cues;
+#  - a person next to a leaf (the detector draws one box around both);
+#  - tight boxes on leaves overlapping other objects.
+after_training:
+  - re-measure FPPI on coco dev, drawings dev and the composites dev half with the same scripts
+  - fit the guard again only if the detector changed (scripts/guard2_fit.py)
+  - open the locked halves once (scripts/guard2_final_lock.py)

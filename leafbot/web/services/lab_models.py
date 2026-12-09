@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from leafbot.train.registry import ModelEntry
+from leafbot.web.services.lab_store import LabError
 from leafbot.web.services.pipeline_service import PipelineService
 
 MODELS_DIR_ENV = "LEAFBOT_MODELS_DIR"
@@ -308,3 +309,231 @@ def describe_models(
         "models_dir": str(resolved_dir),
         "models_dir_exists": resolved_dir.is_dir(),
     }
+
+
+def _short_weights_name(weights: str | None) -> str | None:
+    if not weights or not str(weights).strip():
+        return None
+    p = Path(str(weights))
+    parent = p.parent.name
+    return f"{parent}/{p.name}" if parent else p.name
+
+
+def describe_actual_detector(
+    detector: Any | None = None,
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return the ACTUAL detector type, weights path, and display label from a live detector/cfg."""
+    det_type: str | None = None
+    weights: str | None = None
+    if detector is not None:
+        det_cfg = getattr(detector, "cfg", None)
+        if det_cfg is not None:
+            det_type = str(getattr(det_cfg, "type", "") or "").strip() or None
+            raw_w = getattr(det_cfg, "weights", None) or getattr(det_cfg, "engine", None)
+            if raw_w:
+                weights = str(raw_w)
+        if not det_type:
+            det_type = str(getattr(detector, "name", "") or "").strip() or None
+    if det_type is None and isinstance(config, dict):
+        det_dict = config.get("detector")
+        if isinstance(det_dict, dict):
+            det_type = str(det_dict.get("type") or "").strip() or None
+            raw_w = det_dict.get("weights") or det_dict.get("engine")
+            if raw_w:
+                weights = str(raw_w)
+
+    short_w = _short_weights_name(weights)
+    if det_type and short_w:
+        label = f"{det_type} ({short_w})"
+    else:
+        label = det_type or "unknown"
+    return {
+        "actual_detector_type": det_type,
+        "actual_weights": weights,
+        "actual_weights_name": short_w,
+        "actual_detector_label": label,
+    }
+
+
+def enforce_cpu_only(cfg: dict[str, Any], pipeline_svc: PipelineService) -> dict[str, Any]:
+    """Honor `LEAFBOT_WEB_CPU_ONLY` on a config dict without mutating the caller's copy."""
+    if not getattr(pipeline_svc, "_cpu_only", False):
+        return cfg
+    patched = copy.deepcopy(cfg)
+    det = patched.get("detector")
+    if isinstance(det, dict):
+        dtype = det.get("type")
+        if dtype == "onnx":
+            det["providers"] = ["CPUExecutionProvider"]
+        elif dtype == "openvino":
+            det["device"] = "CPU"
+        elif dtype in {"yolo_ultralytics", "rfdetr", "mmdet"}:
+            det["device"] = "cpu"
+    return patched
+
+
+def build_local_detector_config(
+    model_id: str,
+    *,
+    models_dir: Path,
+    pipeline_svc: PipelineService,
+    prev_detector: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build `(detector_cfg, local_row)` for a `local:...` model ID (raises 404 if absent)."""
+    listing = describe_models(pipeline_svc, models_dir=models_dir)["models"]
+    match = next((m for m in listing if m["id"] == model_id), None)
+    if match is None:
+        raise LabError(404, f"Local model '{model_id}' not found in {models_dir}.")
+
+    det_type = str(match["detector_type"])
+    det_cfg: dict[str, Any] = {"type": det_type, "weights": match["weights"]}
+    if match.get("input_size"):
+        det_cfg["imgsz"] = int(match["input_size"])
+    if det_type == "openvino":
+        det_cfg["device"] = "CPU"
+        prec = str(match.get("precision") or "").lower()
+        if prec in {"fp32", "fp16", "int8"}:
+            det_cfg["precision"] = prec
+    elif det_type == "onnx" and getattr(pipeline_svc, "_cpu_only", False):
+        det_cfg["providers"] = ["CPUExecutionProvider"]
+    elif det_type == "yolo_ultralytics" and getattr(pipeline_svc, "_cpu_only", False):
+        det_cfg["device"] = "cpu"
+        det_cfg["half"] = False
+
+    # Preserve compatible inference knobs when staying on the same neural detector type.
+    if isinstance(prev_detector, dict) and prev_detector.get("type") == det_type:
+        for key in ("conf", "iou", "max_det", "num_threads", "performance_hint"):
+            if key in prev_detector and prev_detector[key] is not None:
+                det_cfg[key] = prev_detector[key]
+    return det_cfg, match
+
+
+def apply_model_override(
+    config: dict[str, Any],
+    model_id: str | None,
+    *,
+    models_dir: Path,
+    pipeline_svc: PipelineService,
+) -> dict[str, Any]:
+    """Patch `config['detector']` (and calibrator, imgsz, device) from a registry or local model.
+
+    Shared single source of truth for Lab live start/apply/thresholds and A/B compare.
+    When `model_id` is empty/None, keeps the profile's existing detector untouched.
+    """
+    out = copy.deepcopy(config)
+    if not model_id or not str(model_id).strip():
+        return out
+
+    clean_id = str(model_id).strip()
+    prev_det = out.get("detector") if isinstance(out.get("detector"), dict) else None
+
+    if clean_id.startswith("local:"):
+        det_cfg, match = build_local_detector_config(
+            clean_id,
+            models_dir=models_dir,
+            pipeline_svc=pipeline_svc,
+            prev_detector=prev_det,
+        )
+        out["detector"] = det_cfg
+        conf = out.setdefault("confidence", {})
+        if isinstance(conf, dict):
+            if match.get("calibrator"):
+                conf["calibrator"] = match["calibrator"]
+            elif prev_det is None or prev_det.get("weights") != det_cfg.get("weights"):
+                conf["calibrator"] = None
+        return enforce_cpu_only(out, pipeline_svc)
+
+    _, model_cfg = pipeline_svc.build_pipeline_config(
+        clean_id,
+        source={"type": "image", "path": "memory.png"},
+        sinks=[],
+        mode="sync",
+    )
+    model_dump = model_cfg.model_dump(mode="json")
+    new_det = dict(model_dump["detector"])
+    if isinstance(prev_det, dict) and prev_det.get("type") == new_det.get("type"):
+        for key in ("conf", "iou", "max_det"):
+            if key in prev_det and prev_det[key] is not None:
+                new_det[key] = prev_det[key]
+    out["detector"] = new_det
+    if model_dump.get("confidence", {}).get("calibrator"):
+        out.setdefault("confidence", {})["calibrator"] = model_dump["confidence"]["calibrator"]
+    return enforce_cpu_only(out, pipeline_svc)
+
+
+def find_matching_model_id(
+    config: dict[str, Any],
+    *,
+    models_dir: Path,
+    pipeline_svc: PipelineService,
+    repo_root: Path | None = None,
+) -> str | None:
+    """Find the local/registry `model_id` whose weights match `config['detector']`, if any."""
+    det = config.get("detector") if isinstance(config, dict) else None
+    if not isinstance(det, dict):
+        return None
+    raw_w = det.get("weights") or det.get("engine")
+    if not raw_w:
+        return None
+    resolved_w, ok = resolve_model_file(str(raw_w), models_dir=models_dir, repo_root=repo_root)
+    target = str(resolved_w.resolve()) if (ok and resolved_w is not None) else str(raw_w)
+
+    listing = describe_models(pipeline_svc, models_dir=models_dir)["models"]
+    for row in listing:
+        row_w = row.get("weights")
+        if row_w:
+            try:
+                if str(Path(row_w).resolve()) == target:
+                    return str(row["id"])
+            except OSError:
+                if str(row_w) == target:
+                    return str(row["id"])
+    return None
+
+
+def check_model_mismatch(
+    requested_model_id: str | None,
+    actual_detector_type: str | None,
+    actual_weights: str | None,
+    *,
+    models_dir: Path,
+    pipeline_svc: PipelineService,
+) -> bool:
+    """Return True if the actual running detector/weights differ from `requested_model_id`."""
+    if not requested_model_id or not str(requested_model_id).strip():
+        return False
+    req = str(requested_model_id).strip()
+    if not actual_detector_type:
+        return False
+
+    if req.startswith("local:"):
+        listing = describe_models(pipeline_svc, models_dir=models_dir)["models"]
+        match = next((m for m in listing if m["id"] == req), None)
+        if match is None:
+            return True
+        if str(match.get("detector_type") or "") != actual_detector_type:
+            return True
+        expected_w = match.get("weights")
+        if expected_w and actual_weights:
+            try:
+                return Path(expected_w).resolve() != Path(actual_weights).resolve()
+            except OSError:
+                return str(expected_w) != str(actual_weights)
+        return bool(expected_w) != bool(actual_weights)
+
+    # Registry model: check expected detector type from registry entry
+    try:
+        entry = pipeline_svc.get_eligible_model(req)
+        expected_det = pipeline_svc._detector_config_for_entry(entry)
+    except Exception:
+        return req != actual_detector_type
+    if str(expected_det.get("type") or "") != actual_detector_type:
+        return True
+    expected_w = expected_det.get("weights")
+    if expected_w and actual_weights:
+        try:
+            return Path(expected_w).resolve() != Path(actual_weights).resolve()
+        except OSError:
+            return str(expected_w) != str(actual_weights)
+    return False

@@ -210,3 +210,30 @@ tr.selected { background: rgba(56, 189, 248, 0.14); }
   display: block;
   margin: 8px 0;
 }
+.truth-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.badge-mismatch {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  border: 1px solid #ef4444;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.badge-dirty {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border: 1px solid #d97706;
+  font-size: 0.8rem;
+  font-weight: 600;
+}

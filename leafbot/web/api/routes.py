@@ -20,6 +20,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from leafbot.web.services.lab_models import describe_models
 from leafbot.web.services.live_manager import LiveSessionManager
 from leafbot.web.services.pipeline_service import (
     MAX_IMAGE_UPLOAD_BYTES,
@@ -93,13 +94,17 @@ def build_api_router() -> APIRouter:
         )
 
     @router.get("/api/models")
-    async def list_models(request: Request) -> dict[str, Any]:
+    async def list_models(
+        request: Request,
+        include_local: bool = Query(default=False),
+    ) -> dict[str, Any]:
         pipeline_svc, _, _, runs_svc = _services(request)
         default_id = pipeline_svc.get_default_model_id()
         entries = pipeline_svc.list_eligible_models()
         models_out: list[dict[str, Any]] = []
         for entry in entries:
             item = entry.model_dump(mode="json")
+            item["source"] = "registry"
             item["is_default"] = entry.id == default_id
             # Attach training curves & bench summary if synced under ARTIFACT_ROOT
             train_dir = pipeline_svc.store.train_run_dir(entry.run_id)
@@ -113,8 +118,57 @@ def build_api_router() -> APIRouter:
             )
             models_out.append(item)
 
+        lab = getattr(request.app.state, "lab", None)
+        mdir = lab.models_dir if lab is not None else pipeline_svc.models_dir
+        described = describe_models(pipeline_svc, models_dir=mdir)
+        local_out: list[dict[str, Any]] = []
+        for row in described["models"]:
+            if row.get("source") != "models_dir":
+                continue
+            m50 = (row.get("measured") or {}).get("map_50")
+            local_out.append(
+                {
+                    "id": row["id"],
+                    "source": "models_dir",
+                    "family": row.get("detector_type") or row.get("family") or "local",
+                    "detector_type": row.get("detector_type"),
+                    "weights": row.get("weights"),
+                    "calibrator": row.get("calibrator"),
+                    "size": row.get("precision") or "local",
+                    "imgsz": row.get("input_size") or 640,
+                    "license": row.get("license") or "check model README",
+                    "sha256": "",
+                    "val_metrics": {"map_50": m50} if m50 is not None else {},
+                    "gpu_type": "local",
+                    "train_time_s": 0.0,
+                    "has_training_curves": False,
+                    "training_curves": [],
+                    "bench": (
+                        {"fps": row["measured"]["fps"]}
+                        if (row.get("measured") or {}).get("fps") is not None
+                        else None
+                    ),
+                    "is_default": False,
+                }
+            )
+
+        effective_default = default_id
+        if include_local:
+            combined = models_out + local_out
+            if effective_default is None and local_out:
+                effective_default = local_out[0]["id"]
+                local_out[0]["is_default"] = True
+            return {
+                "models": combined,
+                "local_models": local_out,
+                "default_model_id": effective_default,
+                "active_model_id": pipeline_svc.active_model_id,
+                "registry_path": str(pipeline_svc.store.registry_path()),
+            }
+
         return {
             "models": models_out,
+            "local_models": local_out,
             "default_model_id": default_id,
             "active_model_id": pipeline_svc.active_model_id,
             "registry_path": str(pipeline_svc.store.registry_path()),

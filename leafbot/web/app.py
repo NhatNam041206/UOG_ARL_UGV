@@ -86,9 +86,10 @@ def create_app(
         configs_root=configs_root,
         providers=providers,
         cpu_only=cpu_only,
+        models_dir=resolved_models_dir,
     )
     job_queue = VideoJobQueue(pipeline_service)
-    live_manager = LiveSessionManager(pipeline_service)
+    live_manager = LiveSessionManager(pipeline_service, models_dir=resolved_models_dir)
     runs_service = RunsService(store)
 
     @asynccontextmanager

@@ -1,0 +1,62 @@
+# Live webcam test, guard v2: LeafnessGuard + flatness cues (refit on wsl_v2 TRAIN + drawings/COCO
+# negatives DEV halves) + PersistenceGate. Training-free. Person suppressor and box refiner are
+# present but OFF (real-webcam benefit not measured; see the guard2 implementation report).
+# Press Ctrl+C in the terminal to stop.
+# If the picture is empty or the camera is not found, change device: 0 to 1 or 2.
+source: {type: camera, device: 0, width: 640, height: 480}
+preprocess: {method: none}
+roi: {type: full}
+detector:
+  type: openvino
+  weights: models/yolo26n_512_ov_int8/model.xml
+  imgsz: 512
+  conf: 0.25
+  iou: 0.65
+  device: CPU
+  num_threads: 6
+  performance_hint: LATENCY
+  precision: int8
+  license: AGPL-3.0
+postprocess: {min_box_px: 24, nms_iou: 0.6}
+tracker: {type: bytetrack, enabled: true}
+confidence: {calibrator: models/yolo26n_512_ov_int8/calibrator.json, accept_threshold: 0.55}
+guard:
+  type: leafness
+  enabled: true
+  use_detector_score: true
+  use_box_plausibility: true
+  use_foliar_color: true
+  use_texture_cue: true
+  use_temporal: true
+  crop_size: 64
+  # Fitted strictly on wsl_v2 train + Part C negatives dev split (no val/test tuning)
+  use_flatness_cue: true
+  # Fitted by scripts/guard2_fit.py --fit-eval --cues colorvar,ncolors,satent (TRAIN + dev negatives only)
+  bias: -15.8005
+  weight_detector: 7.2066
+  weight_box: 3.3387
+  weight_color: 4.0597
+  weight_texture: 1.5226
+  weight_flat_colorvar: 0.431
+  weight_flat_ncolors: 2.2408
+  weight_flat_satent: 1.0813
+  tau_reject: 0.1898
+  tau_accept: 0.1898
+  min_hits: 2
+  ema_alpha: 0.6
+persistence:
+  enabled: true
+  iou_match: 0.5
+  k: 4
+  n: 6
+  grace: 2
+  enter_score: 0.5
+  stay_score: 0.3
+  rescue_low_score: false  # sequence replay: rescue adds false boxes on persistent synthetic noise
+refine:
+  enabled: false   # BoxRefiner: set true to try; defaults tuned on TRAIN + composites dev
+person:
+  enabled: false   # PersonSuppressor: needs a COCO yolo11n ONNX (see scripts/guard2_export_person.py)
+  # weights: models/person/yolo11n_coco_320.onnx
+sinks: [{type: overlay, show: true}]
+mode: realtime

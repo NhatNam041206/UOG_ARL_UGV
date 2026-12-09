@@ -108,6 +108,151 @@ class CropsConfig(StrictConfig):
     )
 
 
+class PersistenceGateConfig(StrictConfig):
+    """Temporal IoU confirmation gate (guard v2, default off; see `PersistenceGate`)."""
+
+    enabled: bool = Field(default=False, description="Turn the persistence gate on or off.")
+    iou_match: float = Field(
+        default=0.5, ge=0.0, le=1.0, description="IoU needed to match a box to an existing track."
+    )
+    k: int = Field(default=4, ge=1, description="Hits needed inside the window to confirm a track.")
+    n: int = Field(default=6, ge=1, description="Window length in processed frames (k of n).")
+    grace: int = Field(
+        default=2,
+        ge=0,
+        description="Missed frames tolerated before a confirmed track is dropped.",
+    )
+    enter_score: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description="A track must reach this score once before it can be confirmed.",
+    )
+    stay_score: float = Field(
+        default=0.3,
+        ge=0.0,
+        le=1.0,
+        description="Later frames of a track count as hits while the score stays at or above this.",
+    )
+    score_mode: Literal["frame", "mean_n"] = Field(
+        default="frame",
+        description="`frame` keeps the box score; `mean_n` shows the mean of the last n scores.",
+    )
+    rescue_low_score: bool = Field(
+        default=True,
+        description="Show a confirmed track's box when its score dips below accept (>= stay).",
+    )
+    hold_missing: bool = Field(
+        default=False,
+        description="Re-draw the last box of a confirmed track during the grace frames.",
+    )
+
+    @model_validator(mode="after")
+    def _validate_gate(self) -> PersistenceGateConfig:
+        if self.k > self.n:
+            raise ValueError(f"k ({self.k}) must be <= n ({self.n}).")
+        if self.stay_score > self.enter_score:
+            raise ValueError(
+                f"stay_score ({self.stay_score}) must be <= enter_score ({self.enter_score})."
+            )
+        return self
+
+
+class BoxRefinerConfig(StrictConfig):
+    """Soft foliage-blob box refinement (guard v2, default off; see `BoxRefiner`)."""
+
+    enabled: bool = Field(default=False, description="Turn the box refiner on or off.")
+    work_size: int = Field(default=96, ge=24, le=256, description="Longer side of the work tile.")
+    purity_ok: float = Field(
+        default=0.6,
+        ge=0.0,
+        le=1.0,
+        description="Keep the box when this share of it is foliage (high purity).",
+    )
+    pad_frac: float = Field(default=0.06, ge=0.0, le=0.5, description="Padding around the blob.")
+    min_core_frac: float = Field(
+        default=0.01,
+        ge=0.0,
+        le=1.0,
+        description="Minimum strong-green share of the box; below it the box is kept.",
+    )
+    grow_frac: float = Field(
+        default=0.05,
+        ge=0.0,
+        le=1.0,
+        description="Growth of the green core over the yellow/rust/brown band (share of box side).",
+    )
+    min_blob_frac: float = Field(
+        default=0.02, ge=0.0, le=1.0, description="Smallest blob (share of the tile) that counts."
+    )
+    min_refined_area_frac: float = Field(
+        default=0.03,
+        ge=0.0,
+        le=1.0,
+        description="Keep the original box when the refined area drops below this share.",
+    )
+    allow_split: bool = Field(
+        default=True, description="Split into several boxes when blobs are far apart."
+    )
+    split_gap_frac: float = Field(
+        default=0.3,
+        ge=0.0,
+        le=1.0,
+        description="Blobs further apart than this share of the box side become separate boxes.",
+    )
+    max_split: int = Field(default=3, ge=1, le=8, description="Largest number of boxes per box.")
+    min_box_px: int = Field(default=24, ge=1, description="Shorter side of a refined box (px).")
+
+
+class PersonSuppressorConfig(StrictConfig):
+    """Optional COCO person detector used to reject or trim leaf boxes (default off)."""
+
+    enabled: bool = Field(default=False, description="Turn the person suppressor on or off.")
+    weights: str | None = Field(
+        default=None, description="Path to the COCO person detector ONNX file."
+    )
+    imgsz: int = Field(default=320, ge=64, le=1280, description="Input size of the detector.")
+    conf: float = Field(default=0.35, ge=0.0, le=1.0, description="Person score threshold.")
+    every_n: int = Field(default=3, ge=1, description="Run the person detector every N frames.")
+    trigger: Literal["always", "suspicious"] = Field(
+        default="suspicious",
+        description="`suspicious` runs only on frames with a large box or skin-coloured area.",
+    )
+    large_box_ratio: float = Field(default=0.12, ge=0.0, le=1.0)
+    skin_frac_trigger: float = Field(default=0.25, ge=0.0, le=1.0)
+    reject_cover: float = Field(
+        default=0.7,
+        ge=0.0,
+        le=1.0,
+        description="Reject (PERSON) when this share of the leaf box lies inside a person box.",
+    )
+    shrink_cover: float = Field(
+        default=0.12,
+        ge=0.0,
+        le=1.0,
+        description="Cut the person away when the overlap is above this share of the leaf box.",
+    )
+    contain_person_frac: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description="Cut only when this share of the person box lies inside the leaf box.",
+    )
+    green_keep_frac: float = Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description="Never reject as PERSON when the strong-green share of the box is above this.",
+    )
+    min_keep_frac: float = Field(
+        default=0.1, ge=0.0, le=1.0, description="Smallest share of the box kept after cutting."
+    )
+    max_stale: int = Field(
+        default=6, ge=0, description="Frames a person result is carried between detector runs."
+    )
+    intra_threads: int = Field(default=2, ge=1, le=16, description="CPU threads of the detector.")
+
+
 class SinkConfig(PluginConfig):
     """Base output sink plugin configuration."""
 
@@ -128,6 +273,9 @@ class PipelineConfig(BaseModel):
     confidence: ConfidenceConfig = Field(default_factory=ConfidenceConfig)
     guard: SerializeAsAny[GuardConfig] = Field(default_factory=GuardConfig)
     crops: CropsConfig = Field(default_factory=CropsConfig)
+    persistence: PersistenceGateConfig = Field(default_factory=PersistenceGateConfig)
+    refine: BoxRefinerConfig = Field(default_factory=BoxRefinerConfig)
+    person: PersonSuppressorConfig = Field(default_factory=PersonSuppressorConfig)
     sinks: list[SerializeAsAny[SinkConfig]] = Field(default_factory=list)
     mode: Literal["sync", "realtime"] = "sync"
 

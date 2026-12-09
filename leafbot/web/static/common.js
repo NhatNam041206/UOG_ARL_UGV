@@ -40,13 +40,13 @@
   }
 
   async function populateModelSelect(selectEl, preferredId) {
-    const data = await apiJson("/api/models");
+    const data = await apiJson("/api/models?include_local=true");
     selectEl.innerHTML = "";
     const models = data.models || [];
     if (models.length === 0) {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "-- No eligible models in registry --";
+      opt.textContent = "-- No eligible models found (registry or models/) --";
       selectEl.appendChild(opt);
       return data;
     }

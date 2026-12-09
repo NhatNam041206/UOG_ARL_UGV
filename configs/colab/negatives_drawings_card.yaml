@@ -1,0 +1,33 @@
+name: negatives_drawings
+group: C
+task: negatives
+format: images_only
+license: >-
+  Ignored for this personal demo (boss decision 2026-12-08). Sources: DTD (VGG, Oxford, research
+  use), Google Quick, Draw! dataset (CC BY 4.0), procedurally rendered images (no licence). All
+  images stay outside git under datasets_v2/negatives/drawings/.
+version: "guard2-2026-12-09"
+manual_download: true
+manual_instructions: >-
+  Built locally, not downloaded as one file. Run: python scripts/guard2_build_drawings.py --raw <raw>
+  --out <datasets_v2>/negatives --repo-manifest
+  datasets/negatives_drawings_manifest.csv (raw inputs: DTD dtd-r1.0.1.tar.gz sha256
+  e42855a52a4950a3b59612834602aa253914755c95b0cff9ead6d07395f8e205 from robots.ox.ac.uk/~vgg/data/dtd,
+  Google Quick Draw simplified ndjson files for leaf, tree, bush, grass, flower, house plant,
+  palm tree, cactus, broccoli).
+expected_images: 1350
+expected_annotations: 0
+count_status: report
+notes: >-
+  Sources: DTD (600 real texture and pattern photos, seed 20261209), QuickDraw (450 SYNTHETIC
+  renders of stroke data, 50 per category), procedural (300 SYNTHETIC renders: outline, wallpaper,
+  scribble, flat green shapes, 75 each). Split: deterministic hash-ordered 50/50 dev/test per group
+  (same rule as phase R3); counts per group dev/test: drawings_dtd 300/300, drawings_quickdraw
+  225/225, drawings_procedural 150/150. Test halves are opened at most once, at the end, behind a
+  lock file (AC-GUARD2-08).
+  Negatives only (no leaf in them as far as the sources say). A visual audit of the DTD contact
+  sheet found a minority of real plant or vegetation photos (a potted plant, grass, a curtain with
+  greenery); they stay in the set and are counted as non-leaf, which makes drawings FPPI slightly
+  pessimistic. The QuickDraw and procedural groups are renders, not photos of real drawings:
+  results on them are SYNTHETIC. Photos of real hand-drawn leaves were not found in a form that
+  could be downloaded within the budget.

@@ -24,6 +24,12 @@ from leafbot.postprocess.filters import apply_postprocess
 from leafbot.sinks.jsonl import frame_result_to_record
 from leafbot.sinks.overlay import VALID_DISPLAY_MODES, DisplayMode, render_overlay
 from leafbot.sources.recorder import FrameRecorder
+from leafbot.web.services.lab_models import (
+    apply_model_override,
+    check_model_mismatch,
+    describe_actual_detector,
+    resolve_models_dir,
+)
 from leafbot.web.services.lab_store import utc_now_iso
 from leafbot.web.services.pacing import PacedSourceWrapper
 from leafbot.web.services.pipeline_service import PipelineService
@@ -215,8 +221,14 @@ def parse_live_source_spec(spec: str, recordings_root: Path) -> dict[str, Any]:
 class LiveSessionManager:
     """Manages one live perception session (MJPEG stream, WebSocket feed, optional recorder)."""
 
-    def __init__(self, pipeline_service: PipelineService) -> None:
+    def __init__(
+        self,
+        pipeline_service: PipelineService,
+        *,
+        models_dir: Path | None = None,
+    ) -> None:
         self.pipeline_service = pipeline_service
+        self.models_dir: Path = resolve_models_dir(models_dir)
         # Web Lab hook: maps Lab-only source specs (e.g. "clip:<id>") to live source specs.
         self.source_resolver: Callable[[str], str] | None = None
         self._lock = threading.RLock()
@@ -315,14 +327,30 @@ class LiveSessionManager:
                 )
                 resolved_model_id = entry.id
             else:
-                if model_id and not model_id.startswith("local:"):
-                    entry = self.pipeline_service.get_eligible_model(model_id)
-                    resolved_model_id = entry.id
+                raw = copy.deepcopy(full_config)
+                if model_id and str(model_id).strip():
+                    clean_mid = str(model_id).strip()
+                    if not clean_mid.startswith("local:"):
+                        entry = self.pipeline_service.get_eligible_model(clean_mid)
+                        resolved_model_id = entry.id
+                    else:
+                        resolved_model_id = clean_mid
+                    cur_actual = describe_actual_detector(config=raw)
+                    if check_model_mismatch(
+                        resolved_model_id,
+                        cur_actual["actual_detector_type"],
+                        cur_actual["actual_weights"],
+                        models_dir=self.models_dir,
+                        pipeline_svc=self.pipeline_service,
+                    ):
+                        raw = apply_model_override(
+                            raw,
+                            resolved_model_id,
+                            models_dir=self.models_dir,
+                            pipeline_svc=self.pipeline_service,
+                        )
                 else:
-                    resolved_model_id = model_id or str(
-                        (full_config.get("detector") or {}).get("type", "custom")
-                    )
-                raw = dict(full_config)
+                    resolved_model_id = str((raw.get("detector") or {}).get("type", "custom"))
                 raw["source"] = src_cfg
                 raw["sinks"] = []
                 # File-backed Lab replay uses sync mode so fast pacing & single-step drop 0 frames.
@@ -461,20 +489,46 @@ class LiveSessionManager:
                 self._frame_cond.wait(timeout=rem)
         return self.status()
 
+    def _actual_detector_info_locked(self) -> dict[str, Any]:
+        det = self._pipeline.detector if self._pipeline is not None else None
+        actual = describe_actual_detector(det, self._config_dump)
+        mismatch = False
+        if self._active and self._model_id:
+            mismatch = check_model_mismatch(
+                self._model_id,
+                actual["actual_detector_type"],
+                actual["actual_weights"],
+                models_dir=self.models_dir,
+                pipeline_svc=self.pipeline_service,
+            )
+        return {
+            **actual,
+            "requested_model_id": self._model_id,
+            "model_mismatch": mismatch,
+        }
+
     def _encode_result_jpeg(
         self,
         result: Any,
         *,
         display_mode: DisplayMode | None = None,
         show_labels: bool = True,
+        detector_label: str | None = None,
     ) -> bytes:
         mode = display_mode if display_mode is not None else self._display_mode
-        overlay = render_overlay(result, display_mode=mode, show_labels=show_labels)
+        label = detector_label
+        if label is None:
+            with self._lock:
+                label = self._actual_detector_info_locked()["actual_detector_label"]
+        overlay = render_overlay(
+            result, display_mode=mode, show_labels=show_labels, detector_label=label
+        )
         ok, encoded = cv2.imencode(".jpg", overlay, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
         return encoded.tobytes() if ok else b""
 
     def _build_payload_locked(self, result: Any) -> dict[str, Any]:
         record = frame_result_to_record(result)
+        actual = self._actual_detector_info_locked()
         accept_thr = float(
             (self._config_dump or {}).get("confidence", {}).get("accept_threshold", 0.55)
         )
@@ -485,6 +539,7 @@ class LiveSessionManager:
         )
         return {
             **record,
+            **actual,
             "timings_ms": result.timings_ms,
             "live_fps": round(self._live_fps, 2),
             "dropped_frames": self._dropped_frames,
@@ -608,11 +663,13 @@ class LiveSessionManager:
             if not self._held or self._held_result is None or self._held_raw_result is None:
                 raise RuntimeError("No frame is currently held. Press Hold (H) first.")
             result = self._held_result
+            actual = self._actual_detector_info_locked()
             raw_image = result.frame.image.copy()
             annotated_image = render_overlay(
                 result,
                 display_mode=self._display_mode,
                 show_labels=self._show_labels,
+                detector_label=actual["actual_detector_label"],
             )
             record = frame_result_to_record(result)
             cfg = copy.deepcopy(self._config_dump) if self._config_dump else {}
@@ -622,6 +679,7 @@ class LiveSessionManager:
                 "frame_id": int(result.frame.frame_id),
                 "source": self._source_spec or "unknown",
                 "model_id": self._model_id,
+                **actual,
                 "hold_reason": self._hold_reason or "manual",
                 "held_at_utc": self._held_at_utc or utc_now_iso(),
                 "display_mode": self._display_mode,
@@ -940,10 +998,12 @@ class LiveSessionManager:
 
     def status(self) -> dict[str, Any]:
         with self._lock:
+            actual = self._actual_detector_info_locked()
             return {
                 "active": self._active,
                 "source": self._source_spec,
                 "model_id": self._model_id,
+                **actual,
                 "live_fps": round(self._live_fps, 2),
                 "processed_frames": self._processed_frames,
                 "dropped_frames": self._dropped_frames,

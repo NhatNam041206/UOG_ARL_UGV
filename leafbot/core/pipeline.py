@@ -14,6 +14,7 @@ from leafbot.core.config import PipelineConfig
 from leafbot.core.registry import (
     DETECTORS,
     GUARDS,
+    POST_STAGES,
     PREPROCESSORS,
     ROIS,
     SINKS,
@@ -47,6 +48,9 @@ class Pipeline:
         self.detector: Any = DETECTORS.create(cfg.detector.type, cfg.detector)
         self.tracker: Any = TRACKERS.create(cfg.tracker.type, cfg.tracker)
         self.guard: Any = GUARDS.create(cfg.guard.type, cfg.guard)
+        self.person: Any = POST_STAGES.create("person_suppressor", cfg.person)
+        self.refiner: Any = POST_STAGES.create("box_refiner", cfg.refine)
+        self.persistence: Any = POST_STAGES.create("persistence", cfg.persistence)
         self.sinks: list[Any] = [SINKS.create(sink.type, sink) for sink in cfg.sinks]
         self.calibrator: Calibrator | None = (
             load_calibrator(cfg.confidence.calibrator) if cfg.confidence.calibrator else None
@@ -111,9 +115,22 @@ class Pipeline:
                 tracker=self.tracker if self.cfg.tracker.enabled else None,
             )
 
+        # Guard v2 stages are default off: no timing key and no change to detections when off.
+        if self.cfg.person.enabled:
+            with time_stage(timings_ms, "person"):
+                detections = self.person.evaluate(detections, pre_frame)
+
+        if self.cfg.refine.enabled:
+            with time_stage(timings_ms, "refine"):
+                detections = self.refiner.evaluate(detections, pre_frame)
+
         if self.cfg.guard.enabled:
             with time_stage(timings_ms, "guard"):
                 detections = self.guard.evaluate(detections, pre_frame)
+
+        if self.cfg.persistence.enabled:
+            with time_stage(timings_ms, "persistence"):
+                detections = self.persistence.evaluate(detections, pre_frame)
 
         with time_stage(timings_ms, "crops"):
             selected_crops = select_crops(

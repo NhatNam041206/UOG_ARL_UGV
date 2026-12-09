@@ -111,6 +111,7 @@ ROIS: Registry[Any] = Registry("roi")
 DETECTORS: Registry[Any] = Registry("detector")
 TRACKERS: Registry[Any] = Registry("tracker")
 GUARDS: Registry[Any] = Registry("guard")
+POST_STAGES: Registry[Any] = Registry("post_stage")
 SINKS: Registry[Any] = Registry("sink")
 
 _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
@@ -150,6 +151,10 @@ _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
     "leafbot.tracking.bytetrack",
     # Guards
     "leafbot.confidence.leafness_guard",
+    # Guard v2 stages (default off)
+    "leafbot.confidence.persistence_gate",
+    "leafbot.confidence.box_refiner",
+    "leafbot.confidence.person_suppressor",
     # Sinks
     "leafbot.sinks.jsonl",
     "leafbot.sinks.overlay",

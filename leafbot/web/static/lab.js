@@ -30,6 +30,8 @@
     lastDeletedSnapTrash: null,
     held: false,
     holdReason: null,
+    dirty: false,
+    lastStatus: null,
     ws: null,
     statusTimer: null,
     busy: false,
@@ -322,17 +324,100 @@
     renderThresholdPanel();
   }
 
+  function setFormDirty(flag, reason) {
+    state.dirty = Boolean(flag);
+    const badge = $("lab-dirty-badge");
+    if (!badge) return;
+    badge.classList.toggle("hidden", !state.dirty);
+    badge.textContent = reason || "Unsaved / unapplied changes";
+  }
+
+  function findModelIdForConfig(cfg) {
+    const det = cfg && cfg.detector ? cfg.detector : null;
+    if (!det) return "";
+    const w = String(det.weights || det.engine || "").replace(/\\/g, "/");
+    if (!w) return "";
+    for (const m of state.models) {
+      const mw = String(m.weights || "").replace(/\\/g, "/");
+      if (mw && (mw === w || mw.endsWith("/" + w) || w.endsWith("/" + mw))) {
+        return m.id;
+      }
+      // Match models/<dir>/... against local:<dir>
+      if (m.id && m.id.startsWith("local:")) {
+        const stem = m.id.slice("local:".length);
+        if (w.indexOf("/" + stem + "/") !== -1 || w.startsWith("models/" + stem + "/")) {
+          return m.id;
+        }
+      }
+    }
+    return "";
+  }
+
+  function updateTruthStrip(st) {
+    const detEl = $("lab-actual-detector");
+    const warnEl = $("lab-model-mismatch");
+    if (!detEl || !warnEl) return;
+    if (!st || !st.active) {
+      const cfgDet = state.config && state.config.detector ? state.config.detector : null;
+      const previewLabel = cfgDet
+        ? cfgDet.type + (cfgDet.weights ? " (" + String(cfgDet.weights).replace(/\\/g, "/").split("/").slice(-2).join("/") + ")" : "")
+        : "none";
+      detEl.textContent = "Actual detector: stopped (configured: " + previewLabel + ")";
+      warnEl.classList.add("hidden");
+      return;
+    }
+    const label = st.actual_detector_label || st.actual_detector_type || "unknown";
+    detEl.textContent = "Actual detector: " + label;
+    const dropdownModel = $("lab-model") ? $("lab-model").value : "";
+    const dropdownDiffers =
+      Boolean(dropdownModel) && Boolean(st.model_id) && dropdownModel !== st.model_id;
+    const isMismatch = Boolean(st.model_mismatch) || dropdownDiffers;
+    warnEl.classList.toggle("hidden", !isMismatch);
+    if (isMismatch) {
+      warnEl.textContent = dropdownDiffers
+        ? "WARNING: running " + label + " (dropdown selected '" + dropdownModel + "' — click Apply changes)"
+        : "WARNING: running " + label + " differs from requested '" + (st.requested_model_id || st.model_id || "?") + "'";
+    }
+  }
+
+  function syncConfigFromModelDropdown() {
+    const chosenId = $("lab-model") ? $("lab-model").value : "";
+    setFormDirty(true, chosenId ? "Model changed to '" + chosenId + "' — click Apply or Start" : "Using profile detector — click Apply or Start");
+    if (chosenId && state.config) {
+      const m = state.models.find(function (row) { return row.id === chosenId; });
+      if (m && m.source === "models_dir" && m.detector_type) {
+        const prev = state.config.detector || {};
+        const nextDet = { type: m.detector_type, weights: m.weights };
+        if (m.input_size) nextDet.imgsz = Number(m.input_size);
+        if (m.detector_type === "openvino") {
+          nextDet.device = "CPU";
+          if (m.precision === "int8" || m.precision === "fp16" || m.precision === "fp32") {
+            nextDet.precision = m.precision;
+          }
+        }
+        if (prev.type === m.detector_type && prev.conf !== undefined) {
+          nextDet.conf = prev.conf;
+        }
+        state.config.detector = nextDet;
+        if (!state.config.confidence) state.config.confidence = {};
+        if (m.calibrator) state.config.confidence.calibrator = m.calibrator;
+        renderModules();
+        renderThresholdPanel();
+      }
+    }
+    renderModelRows({});
+    updateTruthStrip(state.lastStatus);
+  }
+
   // ----- models ------------------------------------------------------------------------------
   async function loadModels() {
     const data = await UI.apiJson(API + "/models");
     state.models = data.models || [];
     const select = $("lab-model");
     select.innerHTML = "";
+    select.appendChild(el("option", { value: "" }, "(from profile)"));
     for (const m of state.models) {
       select.appendChild(el("option", { value: m.id }, m.id + " [" + m.family + "]"));
-    }
-    if (state.models.length === 0) {
-      select.appendChild(el("option", { value: "" }, "-- no eligible model --"));
     }
     if (data.default_model_id) select.value = data.default_model_id;
     for (const abId of ["ab-model-a", "ab-model-b"]) {
@@ -375,7 +460,7 @@
       const btn = el("button", { type: "button", class: "secondary" }, "Use");
       btn.addEventListener("click", function () {
         $("lab-model").value = m.id;
-        renderModelRows(data);
+        syncConfigFromModelDropdown();
         if (state.statusActive) applyNow();
       });
       tr.appendChild(el("td", null)).appendChild(btn);
@@ -730,10 +815,12 @@
   async function pollStatus() {
     try {
       const st = await UI.apiJson(API + "/live/status");
+      state.lastStatus = st;
       state.statusActive = Boolean(st.active);
       const isPaused = Boolean(st.paused);
       const isHeld = Boolean(st.held);
       updateHoldUi(isHeld, st.hold_reason || null);
+      updateTruthStrip(st);
       const pauseBtn = $("lab-pause");
       const resumeBtn = $("lab-resume");
       if (pauseBtn && resumeBtn) {
@@ -781,11 +868,17 @@
     showFormErrors("");
     setBusy(true, "Loading model...");
     try {
-      await UI.apiJson(API + "/live/start", jsonOpts("POST", liveBody()));
+      const res = await UI.apiJson(API + "/live/start", jsonOpts("POST", liveBody()));
+      if (res && res.config) {
+        reloadFormFrom(res.config);
+      }
+      setFormDirty(false);
+      state.lastStatus = res;
       state.lastPayload = null;
       startStream();
       connectWs();
       state.statusActive = true;
+      updateTruthStrip(res);
     } catch (err) {
       showFormErrors(err.message);
       alertBox(err.message);
@@ -800,6 +893,14 @@
     setBusy(true, "Applying...");
     try {
       const res = await UI.apiJson(API + "/live/apply", jsonOpts("POST", liveBody()));
+      if (res && res.config) {
+        reloadFormFrom(res.config);
+      }
+      setFormDirty(false);
+      if (res.live) {
+        state.lastStatus = res.live;
+        updateTruthStrip(res.live);
+      }
       if (res.applied === "fallback") {
         alertBox("Apply failed, previous session restored: " + res.error);
       } else if (res.applied === "stored") {
@@ -1377,7 +1478,12 @@
       reloadFormFrom(p.config);
       if (p.model_id && state.models.some(function (m) { return m.id === p.model_id; })) {
         $("lab-model").value = p.model_id;
+      } else {
+        $("lab-model").value = findModelIdForConfig(p.config);
       }
+      renderModelRows({});
+      setFormDirty(false);
+      updateTruthStrip(state.lastStatus);
       $("profile-name").value = p.builtin ? "" : p.name;
       $("profile-notes").value = p.notes || "";
       $("profile-tags").value = (p.tags || []).join(", ");
@@ -1853,8 +1959,18 @@
       state.statusActive = Boolean(settings.live && settings.live.active);
       $("lab-source").value = settings.source || "camera:0";
       await loadModels();
-      if (settings.model_id) $("lab-model").value = settings.model_id;
+      if (settings.model_id && state.models.some(function (m) { return m.id === settings.model_id; })) {
+        $("lab-model").value = settings.model_id;
+      } else {
+        $("lab-model").value = findModelIdForConfig(settings.config || {});
+      }
       reloadFormFrom(settings.config || {});
+      if (settings.config) {
+        state.profileConfigSnapshot = JSON.parse(JSON.stringify(settings.config));
+      }
+      renderModelRows({});
+      setFormDirty(false);
+      updateTruthStrip(settings.live || null);
       await loadProfiles();
       await loadStorage();
       await loadClips();
@@ -1900,9 +2016,7 @@
     $("btn-thr-save").addEventListener("click", saveThresholdsIntoProfile);
     $("btn-ab-image").addEventListener("click", runAbImage);
     $("btn-ab-clip").addEventListener("click", runAbClip);
-    $("lab-model").addEventListener("change", function () {
-      renderModelRows({});
-    });
+    $("lab-model").addEventListener("change", syncConfigFromModelDropdown);
     $("btn-reset-form").addEventListener("click", function () {
       UI.apiJson(API + "/live/settings").then(function (s) { reloadFormFrom(s.config || {}); });
     });
