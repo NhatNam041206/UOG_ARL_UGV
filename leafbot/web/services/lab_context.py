@@ -8,6 +8,7 @@ from typing import Any
 
 from leafbot.web.services.clips_service import ClipStore
 from leafbot.web.services.profiles_service import ProfileStore
+from leafbot.web.services.snapshots_service import SnapshotStore
 
 DEFAULT_QUOTA_BYTES = 10 * 1024 * 1024 * 1024  # 10 GB, overridable via env or the Lab page
 
@@ -19,10 +20,15 @@ class LabContext:
     lab_root: Path
     profiles: ProfileStore
     clips: ClipStore
+    snapshots: SnapshotStore | None = None
     models_dir: Path = Path("models")
     # Last settings applied through the Lab (model_id + full validated config), if any.
     current: dict[str, Any] | None = None
     extras: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.snapshots is None:
+            self.snapshots = SnapshotStore(self.lab_root)
 
     @property
     def quota_bytes(self) -> int:
@@ -35,3 +41,7 @@ class LabContext:
     @property
     def negatives_dir(self) -> Path:
         return self.lab_root / "negatives"
+
+    @property
+    def snapshots_dir(self) -> Path:
+        return self.lab_root / "snapshots"

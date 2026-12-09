@@ -24,6 +24,7 @@ from leafbot.web.services.live_manager import LiveSessionManager
 from leafbot.web.services.pipeline_service import PipelineService
 from leafbot.web.services.profiles_service import ProfileStore
 from leafbot.web.services.runs_service import RunsService
+from leafbot.web.services.snapshots_service import SnapshotStore
 
 WEB_DIR = Path(__file__).resolve().parent
 STATIC_DIR = WEB_DIR / "static"
@@ -77,6 +78,7 @@ def create_app(
         lab_root=lab_base,
         profiles=ProfileStore(lab_base, configs_base, models_dir=resolved_models_dir),
         clips=ClipStore(lab_base, quota_bytes=quota_bytes, capture_factory=capture_factory),
+        snapshots=SnapshotStore(lab_base),
         models_dir=resolved_models_dir,
     )
     pipeline_service = PipelineService(

@@ -25,6 +25,11 @@
     thrTimer: null,
     clips: [],
     selectedClip: null,
+    snapshots: [],
+    selectedSnap: null,
+    lastDeletedSnapTrash: null,
+    held: false,
+    holdReason: null,
     ws: null,
     statusTimer: null,
     busy: false,
@@ -461,6 +466,36 @@
     }
     UI.renderLeafRows($("m-leaves"), shown);
     updateThresholdReadout(payload, counts);
+    if (payload.held !== undefined) {
+      updateHoldUi(Boolean(payload.held), payload.hold_reason || null);
+    }
+  }
+
+  function updateHoldUi(isHeld, reason) {
+    state.held = Boolean(isHeld);
+    state.holdReason = reason || null;
+    const holdBtn = $("lab-hold");
+    const relBtn = $("lab-release");
+    const badge = $("lab-held-badge");
+    const box = $("hold-actions");
+    if (holdBtn) holdBtn.classList.toggle("hidden", state.held);
+    if (relBtn) relBtn.classList.toggle("hidden", !state.held);
+    if (badge) {
+      badge.classList.toggle("hidden", !state.held);
+      badge.textContent = reason && reason !== "manual" ? "HELD (" + reason + ")" : "HELD";
+    }
+    if (box) box.classList.toggle("is-held", state.held);
+    for (const id of ["btn-snap-save", "btn-snap-neg", "btn-snap-missed"]) {
+      const btn = $(id);
+      if (btn) btn.disabled = !state.held;
+    }
+    const hint = $("snap-action-state");
+    if (hint && !hint.dataset.custom) {
+      hint.textContent = state.held
+        ? "Frame is HELD" + (reason ? " (" + reason + ")" : "") +
+          ". Tune thresholds/display live on this frame, save snapshot, or press H / Release."
+        : "Hold a frame (press H or click Hold) to tune on a frozen image or save a snapshot.";
+    }
   }
 
   function updateThresholdReadout(payload, counts) {
@@ -697,14 +732,21 @@
       const st = await UI.apiJson(API + "/live/status");
       state.statusActive = Boolean(st.active);
       const isPaused = Boolean(st.paused);
+      const isHeld = Boolean(st.held);
+      updateHoldUi(isHeld, st.hold_reason || null);
       const pauseBtn = $("lab-pause");
       const resumeBtn = $("lab-resume");
       if (pauseBtn && resumeBtn) {
         pauseBtn.classList.toggle("hidden", isPaused);
         resumeBtn.classList.toggle("hidden", !isPaused);
       }
+      const modePrefix = isHeld
+        ? "HELD (" + (st.hold_reason || "manual") + "): "
+        : isPaused
+          ? "Paused: "
+          : "Running: ";
       const text = st.active
-        ? (isPaused ? "Paused: " : "Running: ") + (st.model_id || "?") + " on " + (st.source || "?") +
+        ? modePrefix + (st.model_id || "?") + " on " + (st.source || "?") +
           " (" + (st.pacing || "realtime") + ", frames=" + (st.processed_frames || 0) + ")" +
           (st.last_apply ? " | last apply: " + st.last_apply.message : "")
         : "Stopped.";
@@ -822,6 +864,337 @@
         renderMetrics(st.latest);
       }
       await pollStatus();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function holdLive() {
+    alertBox("");
+    try {
+      const st = await UI.apiJson(API + "/live/hold", { method: "POST" });
+      if ($("snap-action-state")) delete $("snap-action-state").dataset.custom;
+      updateHoldUi(Boolean(st.held), st.hold_reason || "manual");
+      if (st.latest) {
+        state.lastPayload = st.latest;
+        renderMetrics(st.latest);
+      }
+      if (state.streamOn) {
+        $("lab-stream").src = "/api/live/stream.mjpg?t=" + Date.now();
+      }
+      await pollStatus();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function releaseLive() {
+    alertBox("");
+    try {
+      const st = await UI.apiJson(API + "/live/release", { method: "POST" });
+      if ($("snap-action-state")) delete $("snap-action-state").dataset.custom;
+      updateHoldUi(Boolean(st.held), null);
+      if (state.streamOn) {
+        $("lab-stream").src = "/api/live/stream.mjpg?t=" + Date.now();
+      }
+      await pollStatus();
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function toggleHoldHotkey(ev) {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    const tag = (ev.target && ev.target.tagName ? ev.target.tagName : "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || (ev.target && ev.target.isContentEditable)) {
+      return;
+    }
+    if (String(ev.key || "").toLowerCase() !== "h") return;
+    ev.preventDefault();
+    if (state.held) await releaseLive();
+    else await holdLive();
+  }
+
+  async function applyAutoHold() {
+    alertBox("");
+    const mode = $("lab-auto-hold") ? $("lab-auto-hold").value : "off";
+    const nVal = $("lab-auto-hold-n") ? parseInt($("lab-auto-hold-n").value, 10) : 3;
+    if ($("lab-auto-hold-n")) $("lab-auto-hold-n").disabled = mode !== "zero_after_n";
+    try {
+      await UI.apiJson(
+        API + "/live/auto-hold",
+        jsonOpts("POST", { mode: mode, min_streak: Number.isFinite(nVal) ? nVal : 3 })
+      );
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  // ----- snapshots (held frames) -------------------------------------------------------------
+  async function saveHeldSnapshot(opts) {
+    alertBox("");
+    const o = opts || {};
+    const body = {
+      name: $("snap-name") && $("snap-name").value.trim() ? $("snap-name").value.trim() : null,
+      format: $("snap-format") ? $("snap-format").value : "png",
+      include_annotated: $("snap-annotated") ? $("snap-annotated").checked : true,
+      leaf_missed: Boolean(o.leaf_missed),
+      export_as_negative: Boolean(o.export_as_negative),
+      profile_id: state.selectedProfile ? state.selectedProfile.id : null,
+    };
+    try {
+      const snap = await UI.apiJson(API + "/snapshots", jsonOpts("POST", body));
+      const hint = $("snap-action-state");
+      if (hint) {
+        hint.dataset.custom = "1";
+        if (o.export_as_negative) {
+          hint.textContent = "Saved '" + snap.name + "' and exported to negatives/webcam/snapshots/.";
+        } else if (o.leaf_missed) {
+          hint.textContent = "Saved '" + snap.name + "' tagged 'leaf-missed' (sidecar only, not in negatives/).";
+        } else {
+          hint.textContent = "Saved snapshot '" + snap.name + "' (" + snap.format.toUpperCase() + ").";
+        }
+      }
+      if ($("snap-name")) $("snap-name").value = "";
+      await loadSnapshots();
+      await loadStorage();
+      await selectSnapshot(snap.id);
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  async function loadSnapshots() {
+    const q = $("snap-q") ? $("snap-q").value.trim() : "";
+    const url = API + "/snapshots" + (q ? "?q=" + encodeURIComponent(q) : "");
+    try {
+      const data = await UI.apiJson(url);
+      state.snapshots = data.snapshots || [];
+      renderSnapshotRows();
+    } catch (_err) {
+      /* ignore transient */
+    }
+  }
+
+  function renderSnapshotRows() {
+    const tbody = $("snap-rows");
+    if (!tbody) return;
+    tbody.innerHTML = "";
+    if (!state.snapshots.length) {
+      const tr = el("tr");
+      tr.appendChild(el("td", { colspan: "6", class: "muted" }, "No snapshots yet."));
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const s of state.snapshots) {
+      const tr = el("tr", {
+        class: state.selectedSnap && state.selectedSnap.id === s.id ? "selected" : "",
+      });
+      const tdImg = el("td");
+      tdImg.appendChild(
+        el("img", {
+          src: API + "/snapshots/" + encodeURIComponent(s.id) + "/image?kind=" + (s.has_annotated ? "annotated" : "raw"),
+          alt: s.name,
+          class: "clip-thumb",
+        })
+      );
+      tr.appendChild(tdImg);
+      tr.appendChild(el("td", null, s.name));
+      const c = s.counts || {};
+      tr.appendChild(
+        el(
+          "td",
+          { class: "mono" },
+          "#" + (s.frame_id ?? 0) + " (a=" + (c.accepted || 0) + " u=" + (c.uncertain || 0) + " r=" + (c.rejected || 0) + ")"
+        )
+      );
+      const tdTags = el("td");
+      if (s.leaf_missed) tdTags.appendChild(el("span", { class: "badge-tag badge-missed" }, "leaf-missed"));
+      if (s.exported_negative) tdTags.appendChild(el("span", { class: "badge-tag badge-neg" }, "negative"));
+      if (!s.leaf_missed && !s.exported_negative) {
+        tdTags.appendChild(el("span", { class: "muted" }, s.hold_reason || "manual"));
+      }
+      tr.appendChild(tdTags);
+      tr.appendChild(
+        el("td", { class: "mono" }, (s.format || "png").toUpperCase() + " " + Math.round((s.size_bytes || 0) / 1024) + " KB")
+      );
+      tr.appendChild(el("td", { class: "muted mono" }, String(s.created_utc || "").replace("T", " ").slice(0, 19)));
+      tr.addEventListener("click", function () { selectSnapshot(s.id); });
+      tbody.appendChild(tr);
+    }
+  }
+
+  async function selectSnapshot(snapId) {
+    try {
+      const s = await UI.apiJson(API + "/snapshots/" + encodeURIComponent(snapId));
+      state.selectedSnap = s;
+      renderSnapshotRows();
+      renderSnapshotDetail(s);
+    } catch (err) {
+      alertBox(err.message);
+    }
+  }
+
+  function renderSnapshotDetail(s) {
+    const box = $("snap-detail");
+    if (!box) return;
+    box.innerHTML = "";
+    box.classList.remove("hidden");
+    box.appendChild(el("h3", null, "Snapshot: " + s.name));
+    const kind = s.has_annotated ? "annotated" : "raw";
+    const imgEl = el("img", {
+      src: API + "/snapshots/" + encodeURIComponent(s.id) + "/image?kind=" + kind + "&t=" + Date.now(),
+      alt: s.name,
+      class: "snap-preview",
+    });
+    box.appendChild(imgEl);
+    if (s.has_annotated) {
+      const toggleRow = el("div", { class: "controls" });
+      const bRaw = el("button", { type: "button", class: "secondary" }, "Preview raw");
+      const bAnn = el("button", { type: "button", class: "secondary" }, "Preview annotated");
+      bRaw.addEventListener("click", function () {
+        imgEl.src = API + "/snapshots/" + encodeURIComponent(s.id) + "/image?kind=raw&t=" + Date.now();
+      });
+      bAnn.addEventListener("click", function () {
+        imgEl.src = API + "/snapshots/" + encodeURIComponent(s.id) + "/image?kind=annotated&t=" + Date.now();
+      });
+      toggleRow.appendChild(bRaw);
+      toggleRow.appendChild(bAnn);
+      box.appendChild(toggleRow);
+    }
+    const renameRow = el("div", { class: "controls" });
+    const nameIn = el("input", { type: "text", value: s.name });
+    const btnRename = el("button", { type: "button", class: "secondary" }, "Rename");
+    btnRename.addEventListener("click", async function () {
+      try {
+        const updated = await UI.apiJson(
+          API + "/snapshots/" + encodeURIComponent(s.id),
+          jsonOpts("PATCH", { name: nameIn.value.trim() })
+        );
+        state.selectedSnap = updated;
+        await loadSnapshots();
+        renderSnapshotDetail(updated);
+      } catch (err) {
+        alertBox(err.message);
+      }
+    });
+    renameRow.appendChild(nameIn);
+    renameRow.appendChild(btnRename);
+    box.appendChild(renameRow);
+
+    const actions = el("div", { class: "controls" });
+    const btnMissed = el(
+      "button",
+      { type: "button", class: "secondary" },
+      s.leaf_missed ? "Unmark leaf-missed" : "Mark as leaf-missed"
+    );
+    btnMissed.addEventListener("click", async function () {
+      try {
+        const updated = await UI.apiJson(
+          API + "/snapshots/" + encodeURIComponent(s.id),
+          jsonOpts("PATCH", { leaf_missed: !s.leaf_missed })
+        );
+        state.selectedSnap = updated;
+        await loadSnapshots();
+        renderSnapshotDetail(updated);
+      } catch (err) {
+        alertBox(err.message);
+      }
+    });
+    const btnNeg = el("button", { type: "button", class: "secondary" }, "Export no-leaf negative");
+    btnNeg.disabled = Boolean(s.leaf_missed);
+    btnNeg.addEventListener("click", async function () {
+      try {
+        await UI.apiJson(API + "/snapshots/" + encodeURIComponent(s.id) + "/negative", { method: "POST" });
+        await loadSnapshots();
+        await loadStorage();
+        await selectSnapshot(s.id);
+        alertBox("Exported snapshot to negatives/webcam/snapshots/ and manifest.csv.", true);
+      } catch (err) {
+        alertBox(err.message);
+      }
+    });
+    const dlRaw = el(
+      "a",
+      {
+        class: "button-link",
+        href: API + "/snapshots/" + encodeURIComponent(s.id) + "/image?kind=raw&download=1",
+        download: "",
+      },
+      "Download raw"
+    );
+    const dlJson = el(
+      "a",
+      {
+        class: "button-link",
+        href: API + "/snapshots/" + encodeURIComponent(s.id) + "/sidecar",
+        download: "",
+      },
+      "Download JSON"
+    );
+    const btnDel = el("button", { type: "button", class: "danger" }, "Delete (to trash)");
+    btnDel.addEventListener("click", async function () {
+      try {
+        const res = await UI.apiJson(
+          API + "/snapshots/" + encodeURIComponent(s.id) + "?confirm=true",
+          { method: "DELETE" }
+        );
+        state.lastDeletedSnapTrash = res.trash_id;
+        if ($("btn-snap-undo")) $("btn-snap-undo").classList.remove("hidden");
+        state.selectedSnap = null;
+        box.classList.add("hidden");
+        await loadSnapshots();
+        await loadStorage();
+        alertBox("Moved snapshot to snapshots/.trash/. Click Undo delete to restore.", true);
+      } catch (err) {
+        alertBox(err.message);
+      }
+    });
+    actions.appendChild(btnMissed);
+    actions.appendChild(btnNeg);
+    actions.appendChild(dlRaw);
+    if (s.has_annotated) {
+      actions.appendChild(
+        el(
+          "a",
+          {
+            class: "button-link",
+            href: API + "/snapshots/" + encodeURIComponent(s.id) + "/image?kind=annotated&download=1",
+            download: "",
+          },
+          "Download annotated"
+        )
+      );
+    }
+    actions.appendChild(dlJson);
+    actions.appendChild(btnDel);
+    box.appendChild(actions);
+
+    const thr = s.thresholds || {};
+    box.appendChild(
+      el(
+        "p",
+        { class: "muted mono" },
+        "source=" + s.source + " | model=" + (s.model_id || "-") + " | profile=" + (s.profile_id || "-") +
+          " | accept=" + (thr.accept_threshold ?? "-") + " | conf=" + (thr.detector_conf ?? "-") +
+          " | nms=" + (thr.nms_iou ?? "-")
+      )
+    );
+  }
+
+  async function undoSnapshotDelete() {
+    if (!state.lastDeletedSnapTrash) return;
+    try {
+      const restored = await UI.apiJson(
+        API + "/snapshots/trash/" + encodeURIComponent(state.lastDeletedSnapTrash) + "/restore",
+        { method: "POST" }
+      );
+      state.lastDeletedSnapTrash = null;
+      if ($("btn-snap-undo")) $("btn-snap-undo").classList.add("hidden");
+      await loadSnapshots();
+      await loadStorage();
+      await selectSnapshot(restored.id);
+      alertBox("Restored snapshot '" + restored.name + "'.", true);
     } catch (err) {
       alertBox(err.message);
     }
@@ -1485,6 +1858,16 @@
       await loadProfiles();
       await loadStorage();
       await loadClips();
+      await loadSnapshots();
+      if ($("lab-auto-hold") && settings.live && settings.live.auto_hold_mode) {
+        $("lab-auto-hold").value = settings.live.auto_hold_mode;
+      }
+      if ($("lab-auto-hold-n")) {
+        if (settings.live && settings.live.auto_hold_min_streak) {
+          $("lab-auto-hold-n").value = String(settings.live.auto_hold_min_streak);
+        }
+        $("lab-auto-hold-n").disabled = ($("lab-auto-hold") ? $("lab-auto-hold").value : "off") !== "zero_after_n";
+      }
     } catch (err) {
       alertBox("Could not load the Lab: " + err.message);
     }
@@ -1496,10 +1879,20 @@
   function bind() {
     $("lab-start").addEventListener("click", startLive);
     $("lab-apply").addEventListener("click", applyNow);
+    $("lab-hold").addEventListener("click", holdLive);
+    $("lab-release").addEventListener("click", releaseLive);
+    $("lab-auto-hold").addEventListener("change", applyAutoHold);
+    $("lab-auto-hold-n").addEventListener("change", applyAutoHold);
     $("lab-pause").addEventListener("click", pauseLive);
     $("lab-resume").addEventListener("click", resumeLive);
     $("lab-step").addEventListener("click", stepLive);
     $("lab-stop").addEventListener("click", stopLive);
+    document.addEventListener("keydown", toggleHoldHotkey);
+    $("btn-snap-save").addEventListener("click", function () { saveHeldSnapshot({}); });
+    $("btn-snap-neg").addEventListener("click", function () { saveHeldSnapshot({ export_as_negative: true }); });
+    $("btn-snap-missed").addEventListener("click", function () { saveHeldSnapshot({ leaf_missed: true }); });
+    $("snap-q").addEventListener("input", function () { loadSnapshots().catch(function () {}); });
+    $("btn-snap-undo").addEventListener("click", undoSnapshotDelete);
     $("lab-display-mode").addEventListener("change", applyDisplayOptions);
     $("lab-show-labels").addEventListener("change", applyDisplayOptions);
     $("lab-raw").addEventListener("change", toggleRawOverlay);

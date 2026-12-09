@@ -23,7 +23,7 @@
   </header>
   <main class="container lab">
     <h1>Lab</h1>
-    <p class="muted lab-privacy">Tuning and clip testing on this machine. Recordings in <code>clips/</code>, profiles in <code>profiles/</code> and negatives in <code>negatives/</code> are local, git-ignored and never committed. The camera opens only when you press Record or Start.</p>
+    <p class="muted lab-privacy">Tuning and clip testing on this machine. Recordings in <code>clips/</code>, snapshots in <code>snapshots/</code>, profiles in <code>profiles/</code> and negatives in <code>negatives/</code> are local, git-ignored and never committed. The camera opens only when you press Record or Start.</p>
     <div id="lab-alert" class="alert hidden"></div>
 
     <section class="card">
@@ -54,10 +54,25 @@
             <option value="raw">raw detector boxes (side by side)</option>
           </select>
         </div>
+        <div class="field">
+          <label for="lab-auto-hold">Auto-hold on event</label>
+          <select id="lab-auto-hold">
+            <option value="off" selected>off (default)</option>
+            <option value="first_rejected">first rejected box</option>
+            <option value="any_uncertain">any uncertain box</option>
+            <option value="zero_after_n">0 dets after N frames</option>
+          </select>
+        </div>
+        <div class="field" id="lab-auto-hold-n-wrap" style="max-width:78px;">
+          <label for="lab-auto-hold-n">N frames</label>
+          <input id="lab-auto-hold-n" type="number" min="1" max="1000" step="1" value="3">
+        </div>
         <label class="checkbox-field"><input id="lab-show-labels" type="checkbox" checked> Labels</label>
         <label class="checkbox-field"><input id="lab-loop" type="checkbox" checked> Loop clip</label>
         <button id="lab-start" type="button">Start</button>
         <button id="lab-apply" type="button" class="secondary">Apply changes</button>
+        <button id="lab-hold" type="button" class="warn-btn" title="Freeze frame for tuning (key: H)">Hold (H)</button>
+        <button id="lab-release" type="button" class="secondary hidden" title="Resume live feed (key: H)">Release (H)</button>
         <button id="lab-pause" type="button" class="secondary">Pause</button>
         <button id="lab-resume" type="button" class="secondary hidden">Resume</button>
         <button id="lab-step" type="button" class="secondary">Step +1</button>
@@ -73,7 +88,28 @@
           <h2>Overlay feed</h2>
           <div class="media-frame">
             <img id="lab-stream" alt="Lab MJPEG stream" class="hidden">
+            <span id="lab-held-badge" class="held-badge hidden" role="status">HELD</span>
             <span id="lab-placeholder" class="muted">Stopped. Choose a source and press Start.</span>
+          </div>
+          <div id="hold-actions" class="hold-actions">
+            <div class="controls">
+              <div class="field" style="min-width:140px;">
+                <label for="snap-name">Snapshot name</label>
+                <input id="snap-name" type="text" placeholder="auto">
+              </div>
+              <div class="field" style="max-width:90px;">
+                <label for="snap-format">Format</label>
+                <select id="snap-format">
+                  <option value="png" selected>PNG</option>
+                  <option value="jpg">JPG</option>
+                </select>
+              </div>
+              <label class="checkbox-field"><input id="snap-annotated" type="checkbox" checked> Annotated</label>
+              <button id="btn-snap-save" type="button" disabled>Save frame</button>
+              <button id="btn-snap-neg" type="button" class="secondary" disabled>Mark as no-leaf (negative)</button>
+              <button id="btn-snap-missed" type="button" class="secondary" disabled>Mark as leaf-missed</button>
+            </div>
+            <div id="snap-action-state" class="muted" aria-live="polite">Hold a frame (press H or click Hold) to tune on a frozen image or save a snapshot.</div>
           </div>
           <div class="metrics" id="lab-metrics" aria-live="polite">
             <div class="stat-box"><div class="stat-label">FPS</div><div id="m-fps" class="stat-value">0.0</div></div>
@@ -165,6 +201,20 @@
             <tbody id="clip-rows"><tr><td colspan="8" class="muted">No clips yet.</td></tr></tbody>
           </table>
           <div id="clip-detail" class="hidden"></div>
+        </section>
+
+        <section class="card" id="snapshots-card">
+          <h2>Snapshots (Held Frames)</h2>
+          <p class="muted">Saved held frames live in local git-ignored <code>snapshots/</code> with a JSON sidecar and count toward the storage quota. <em>Leaf-missed</em> tags stay in the sidecar and are never mixed into <code>negatives/</code>.</p>
+          <div class="controls">
+            <div class="field"><label for="snap-q">Search</label><input id="snap-q" type="search" placeholder="name, tag, reason"></div>
+            <button id="btn-snap-undo" type="button" class="secondary hidden">Undo delete</button>
+          </div>
+          <table>
+            <thead><tr><th></th><th>Name</th><th>Frame / Counts</th><th>Tags</th><th>Size</th><th>Created</th></tr></thead>
+            <tbody id="snap-rows"><tr><td colspan="6" class="muted">No snapshots yet.</td></tr></tbody>
+          </table>
+          <div id="snap-detail" class="hidden"></div>
         </section>
       </div>
 

@@ -55,6 +55,34 @@ def restart_fields(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
 # Detector fields that can be updated in place without reloading model weights.
 DETECTOR_HOT_PARAMS: frozenset[str] = frozenset({"conf", "iou", "max_det"})
 
+# Supported auto-hold event rules (off by default).
+VALID_AUTO_HOLD_MODES: frozenset[str] = frozenset(
+    {"off", "first_rejected", "any_uncertain", "zero_after_n"}
+)
+
+
+def evaluate_auto_hold_trigger(
+    mode: str,
+    detections: list[Detection],
+    *,
+    positive_streak: int,
+    min_streak: int,
+) -> tuple[bool, int]:
+    """Evaluate whether a frame should trigger auto-hold and return `(should_hold, next_streak)`."""
+    if mode == "off":
+        return False, 0
+    if mode == "first_rejected":
+        return any(d.status == "rejected" for d in detections), positive_streak
+    if mode == "any_uncertain":
+        return any(d.status == "uncertain" for d in detections), positive_streak
+    if mode == "zero_after_n":
+        if detections:
+            return False, positive_streak + 1
+        if positive_streak >= max(1, int(min_streak)):
+            return True, 0
+        return False, 0
+    return False, 0
+
 
 def _detector_needs_reload(old_det: dict[str, Any], new_det: dict[str, Any]) -> bool:
     """Return True if detector changes require reloading weights/session."""
@@ -220,6 +248,16 @@ class LiveSessionManager:
         self._score_history: deque[float] = deque(maxlen=300)
         self._paced_wrapper: PacedSourceWrapper | None = None
 
+        # Hold (freeze) & auto-hold state
+        self._held: bool = False
+        self._hold_reason: str | None = None
+        self._held_at_utc: str | None = None
+        self._held_raw_result: FrameResult | None = None
+        self._held_result: FrameResult | None = None
+        self._auto_hold_mode: str = "off"
+        self._auto_hold_min_streak: int = 3
+        self._positive_det_streak: int = 0
+
         # Recording state
         self._recorder: FrameRecorder | None = None
         self._recording_dir: Path | None = None
@@ -336,6 +374,12 @@ class LiveSessionManager:
             self._dropped_frames = 0
             self._detector_reload_count = 0
             self._score_history.clear()
+            self._held = False
+            self._hold_reason = None
+            self._held_at_utc = None
+            self._held_raw_result = None
+            self._held_result = None
+            self._positive_det_streak = 0
 
             self._thread = threading.Thread(
                 target=self._run_loop,
@@ -405,6 +449,8 @@ class LiveSessionManager:
                 raise RuntimeError("No active live session to step.")
             if self._paced_wrapper is None:
                 raise RuntimeError("Single-step is only supported for clip/video/replay sources.")
+            if self._held:
+                raise RuntimeError("Frame is held. Release Hold (H) before stepping.")
             target_processed = self._processed_frames + steps
             self._paced_wrapper.step(steps)
             deadline = time.monotonic() + max(0.1, float(wait_timeout_s))
@@ -445,6 +491,11 @@ class LiveSessionManager:
             "model_id": self._model_id,
             "recording": self._recorder is not None,
             "paused": bool(self._paced_wrapper.paused if self._paced_wrapper else False),
+            "held": self._held,
+            "hold_reason": self._hold_reason,
+            "held_at_utc": self._held_at_utc,
+            "auto_hold_mode": self._auto_hold_mode,
+            "auto_hold_min_streak": self._auto_hold_min_streak,
             "display_mode": self._display_mode,
             "show_labels": self._show_labels,
             "raw_overlay": self._raw_overlay,
@@ -464,6 +515,7 @@ class LiveSessionManager:
         if display_mode is not None and display_mode not in VALID_DISPLAY_MODES:
             allowed = sorted(VALID_DISPLAY_MODES)
             raise ValueError(f"Invalid display_mode {display_mode!r}; expected one of {allowed}.")
+        payload_to_broadcast: dict[str, Any] | None = None
         with self._frame_cond:
             if display_mode is not None:
                 self._display_mode = display_mode
@@ -473,17 +525,111 @@ class LiveSessionManager:
                 self._display_mode = "raw" if self._raw_overlay else "passed+uncertain"
             if show_labels is not None:
                 self._show_labels = bool(show_labels)
-            latest_result = self._latest_result
-            if latest_result is not None:
+            target_result = self._held_result if self._held else self._latest_result
+            if target_result is not None:
                 self._latest_jpeg = self._encode_result_jpeg(
-                    latest_result,
+                    target_result,
                     display_mode=self._display_mode,
                     show_labels=self._show_labels,
                 )
-                self._latest_payload = self._build_payload_locked(latest_result)
+                payload_to_broadcast = self._build_payload_locked(target_result)
+                self._latest_payload = payload_to_broadcast
                 self._frame_seq += 1
                 self._frame_cond.notify_all()
+        if payload_to_broadcast is not None:
+            self._broadcast_ws(payload_to_broadcast)
         return self.status()
+
+    def hold_frame(self, *, reason: str = "manual") -> dict[str, Any]:
+        """Freeze the displayed frame and its raw detections in memory without restarting source."""
+        payload_to_broadcast: dict[str, Any] | None = None
+        with self._frame_cond:
+            base_raw = self._latest_raw_result or self._latest_result
+            current = self._latest_result
+            if base_raw is None or current is None:
+                raise RuntimeError("No frame available to hold yet.")
+            self._held = True
+            self._hold_reason = reason
+            self._held_at_utc = utc_now_iso()
+            self._held_raw_result = base_raw
+            self._held_result = current
+            self._latest_jpeg = self._encode_result_jpeg(
+                current,
+                display_mode=self._display_mode,
+                show_labels=self._show_labels,
+            )
+            payload_to_broadcast = self._build_payload_locked(current)
+            self._latest_payload = payload_to_broadcast
+            self._frame_seq += 1
+            self._frame_cond.notify_all()
+        if payload_to_broadcast is not None:
+            self._broadcast_ws(payload_to_broadcast)
+        return self.status()
+
+    def release_hold(self) -> dict[str, Any]:
+        """Unfreeze a held frame and resume live updates without restarting the source."""
+        payload_to_broadcast: dict[str, Any] | None = None
+        with self._frame_cond:
+            self._held = False
+            self._hold_reason = None
+            self._held_at_utc = None
+            self._held_raw_result = None
+            self._held_result = None
+            self._positive_det_streak = 0
+            if self._latest_result is not None:
+                payload_to_broadcast = self._build_payload_locked(self._latest_result)
+                self._latest_payload = payload_to_broadcast
+            self._frame_cond.notify_all()
+        if payload_to_broadcast is not None:
+            self._broadcast_ws(payload_to_broadcast)
+        return self.status()
+
+    def set_auto_hold(self, *, mode: str, min_streak: int | None = None) -> dict[str, Any]:
+        """Configure optional automatic hold-on-event rule (validates without stopping stream)."""
+        if mode not in VALID_AUTO_HOLD_MODES:
+            allowed = sorted(VALID_AUTO_HOLD_MODES)
+            raise ValueError(f"Invalid auto_hold mode {mode!r}; expected one of {allowed}.")
+        if min_streak is not None:
+            if not isinstance(min_streak, int) or isinstance(min_streak, bool):
+                raise ValueError("min_streak must be an integer between 1 and 1000.")
+            if not (1 <= min_streak <= 1000):
+                raise ValueError("min_streak must be between 1 and 1000.")
+        with self._frame_cond:
+            self._auto_hold_mode = mode
+            if min_streak is not None:
+                self._auto_hold_min_streak = int(min_streak)
+            self._positive_det_streak = 0
+            self._frame_cond.notify_all()
+        return self.status()
+
+    def get_held_snapshot_data(self) -> dict[str, Any]:
+        """Return a snapshot bundle for the currently held frame (raises if no frame is held)."""
+        with self._lock:
+            if not self._held or self._held_result is None or self._held_raw_result is None:
+                raise RuntimeError("No frame is currently held. Press Hold (H) first.")
+            result = self._held_result
+            raw_image = result.frame.image.copy()
+            annotated_image = render_overlay(
+                result,
+                display_mode=self._display_mode,
+                show_labels=self._show_labels,
+            )
+            record = frame_result_to_record(result)
+            cfg = copy.deepcopy(self._config_dump) if self._config_dump else {}
+            return {
+                "raw_image": raw_image,
+                "annotated_image": annotated_image,
+                "frame_id": int(result.frame.frame_id),
+                "source": self._source_spec or "unknown",
+                "model_id": self._model_id,
+                "hold_reason": self._hold_reason or "manual",
+                "held_at_utc": self._held_at_utc or utc_now_iso(),
+                "display_mode": self._display_mode,
+                "show_labels": self._show_labels,
+                "config": cfg,
+                "timings_ms": dict(result.timings_ms),
+                "detections": record.get("leaves") or [],
+            }
 
     def set_raw_overlay(self, enabled: bool) -> dict[str, Any]:
         """Toggle side-by-side raw-vs-guarded overlay rendering immediately."""
@@ -506,7 +652,11 @@ class LiveSessionManager:
             cal = (
                 self._pipeline.calibrator if (self._active and self._pipeline is not None) else None
             )
-            base_result = self._latest_raw_result or self._latest_result
+            base_result = (
+                self._held_raw_result
+                if (self._held and self._held_raw_result is not None)
+                else (self._latest_raw_result or self._latest_result)
+            )
             updated_res = (
                 relabel_frame_result(base_result, validated, calibrator=cal)
                 if base_result is not None
@@ -519,6 +669,8 @@ class LiveSessionManager:
                 self._pending_apply = (self._model_id or "", copy.deepcopy(canonical))
 
             if updated_res is not None:
+                if self._held:
+                    self._held_result = updated_res
                 self._latest_result = updated_res
                 self._latest_jpeg = self._encode_result_jpeg(
                     updated_res,
@@ -660,31 +812,54 @@ class LiveSessionManager:
                     result, display_mode=display_mode, show_labels=show_labels
                 )
 
+                payload: dict[str, Any] | None = None
                 with self._frame_cond:
-                    if self._recorder is not None:
-                        try:
-                            self._recorder.write(result.frame)
-                        except Exception:
-                            pass
-                    self._live_fps = (
-                        inst_fps
-                        if self._processed_frames == 0
-                        else 0.8 * self._live_fps + 0.2 * inst_fps
-                    )
-                    self._processed_frames = pipeline.processed_frames
-                    self._dropped_frames = pipeline.dropped_frames
-                    for d in result.detections:
-                        sc = d.score_cal if d.score_cal is not None else d.score_raw
-                        self._score_history.append(float(sc))
-                    self._latest_raw_result = result
-                    self._latest_result = result
-                    self._latest_jpeg = jpeg_bytes
-                    payload = self._build_payload_locked(result)
-                    self._latest_payload = payload
-                    self._frame_seq += 1
-                    self._frame_cond.notify_all()
+                    if not self._held:
+                        if self._recorder is not None:
+                            try:
+                                self._recorder.write(result.frame)
+                            except Exception:
+                                pass
+                        self._live_fps = (
+                            inst_fps
+                            if self._processed_frames == 0
+                            else 0.8 * self._live_fps + 0.2 * inst_fps
+                        )
+                        self._processed_frames = pipeline.processed_frames
+                        self._dropped_frames = pipeline.dropped_frames
+                        for d in result.detections:
+                            sc = d.score_cal if d.score_cal is not None else d.score_raw
+                            self._score_history.append(float(sc))
+                        self._latest_raw_result = result
+                        self._latest_result = result
+                        self._latest_jpeg = jpeg_bytes
 
-                self._broadcast_ws(payload)
+                        should_hold, next_streak = evaluate_auto_hold_trigger(
+                            self._auto_hold_mode,
+                            result.detections,
+                            positive_streak=self._positive_det_streak,
+                            min_streak=self._auto_hold_min_streak,
+                        )
+                        self._positive_det_streak = next_streak
+                        if should_hold:
+                            self._held = True
+                            self._hold_reason = self._auto_hold_mode
+                            self._held_at_utc = utc_now_iso()
+                            self._held_raw_result = result
+                            self._held_result = result
+
+                        payload = self._build_payload_locked(result)
+                        self._latest_payload = payload
+                        self._frame_seq += 1
+                        self._frame_cond.notify_all()
+
+                if payload is not None:
+                    self._broadcast_ws(payload)
+
+                # While held, pause inference cheaply without closing/restarting the source.
+                with self._frame_cond:
+                    while self._held and self._active:
+                        self._frame_cond.wait(timeout=0.1)
         except Exception as exc:
             with self._frame_cond:
                 self._error = str(exc)
@@ -711,6 +886,11 @@ class LiveSessionManager:
             thread = self._thread
             paced = self._paced_wrapper
             self._active = False
+            self._held = False
+            self._hold_reason = None
+            self._held_at_utc = None
+            self._held_raw_result = None
+            self._held_result = None
             self._stop_recording_locked()
             if pipeline is not None:
                 pipeline.stop()
@@ -771,6 +951,11 @@ class LiveSessionManager:
                 "recording_dir": str(self._recording_dir) if self._recording_dir else None,
                 "error": self._error,
                 "paused": bool(self._paced_wrapper.paused if self._paced_wrapper else False),
+                "held": self._held,
+                "hold_reason": self._hold_reason,
+                "held_at_utc": self._held_at_utc,
+                "auto_hold_mode": self._auto_hold_mode,
+                "auto_hold_min_streak": self._auto_hold_min_streak,
                 "pacing": self._pacing,
                 "display_mode": self._display_mode,
                 "show_labels": self._show_labels,

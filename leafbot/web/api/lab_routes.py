@@ -174,6 +174,29 @@ class ThresholdsUpdateRequest(BaseModel):
     guard_enabled: bool | None = None
 
 
+class AutoHoldRequest(BaseModel):
+    mode: str = "off"
+    min_streak: int | None = Field(default=None, ge=1, le=1000)
+
+
+class SnapshotCreateRequest(BaseModel):
+    name: str | None = None
+    format: str = "png"
+    include_annotated: bool = True
+    leaf_missed: bool = False
+    export_as_negative: bool = False
+    profile_id: str | None = None
+    notes: str | None = None
+    tags: list[str] | None = None
+
+
+class SnapshotPatchRequest(BaseModel):
+    name: str | None = None
+    notes: str | None = None
+    tags: list[str] | None = None
+    leaf_missed: bool | None = None
+
+
 class CompareClipRequest(BaseModel):
     clip_id: str
     profile_a: str
@@ -394,6 +417,29 @@ def build_lab_router() -> APIRouter:
             return live.step(steps)  # type: ignore[no-any-return]
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/live/hold")
+    async def lab_live_hold(request: Request) -> dict[str, Any]:
+        live = request.app.state.live_manager
+        try:
+            return live.hold_frame(reason="manual")  # type: ignore[no-any-return]
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/live/release")
+    async def lab_live_release(request: Request) -> dict[str, Any]:
+        return request.app.state.live_manager.release_hold()  # type: ignore[no-any-return]
+
+    @router.post("/live/auto-hold")
+    async def lab_live_auto_hold(request: Request, body: AutoHoldRequest) -> dict[str, Any]:
+        live = request.app.state.live_manager
+        try:
+            return live.set_auto_hold(  # type: ignore[no-any-return]
+                mode=body.mode,
+                min_streak=body.min_streak,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @router.post("/live/overlay")
     async def lab_live_overlay(request: Request, body: OverlayModeRequest) -> dict[str, Any]:
@@ -731,6 +777,125 @@ def build_lab_router() -> APIRouter:
             raise HTTPException(status_code=404, detail="Run artifact not ready yet.")
         media = "application/x-ndjson" if artifact.endswith(".jsonl") else "video/mp4"
         return FileResponse(str(path), media_type=media, filename=artifact)
+
+    # ----- held-frame snapshots (hold phase) -------------------------------------------
+    @router.get("/snapshots")
+    async def list_snapshots(
+        request: Request, q: str | None = Query(default=None, max_length=200)
+    ) -> dict[str, Any]:
+        lab = _lab(request)
+        assert lab.snapshots is not None
+        return {"snapshots": lab.snapshots.list_snapshots(q)}
+
+    @router.get("/snapshots/trash")
+    async def list_snapshot_trash(request: Request) -> dict[str, Any]:
+        lab = _lab(request)
+        assert lab.snapshots is not None
+        return {"trash": lab.snapshots.list_trash()}
+
+    @router.post("/snapshots/trash/{trash_id}/restore")
+    async def restore_snapshot(request: Request, trash_id: str) -> dict[str, Any]:
+        lab = _lab(request)
+        assert lab.snapshots is not None
+        return _call(lambda: lab.snapshots.restore(trash_id))  # type: ignore[union-attr]
+
+    @router.post("/snapshots")
+    async def create_snapshot(
+        request: Request, body: SnapshotCreateRequest | None = None
+    ) -> dict[str, Any]:
+        req = body if body is not None else SnapshotCreateRequest()
+        live = request.app.state.live_manager
+        lab = _lab(request)
+        assert lab.snapshots is not None
+
+        def _save() -> dict[str, Any]:
+            try:
+                bundle = live.get_held_snapshot_data()
+            except RuntimeError as exc:
+                raise LabError(400, str(exc)) from exc
+            return lab.snapshots.save_held_frame(  # type: ignore[union-attr]
+                bundle,
+                name=req.name,
+                fmt=req.format,
+                include_annotated=req.include_annotated,
+                leaf_missed=req.leaf_missed,
+                export_as_negative=req.export_as_negative,
+                profile_id=req.profile_id,
+                notes=req.notes,
+                tags=req.tags,
+                usage_fn=lab.clips.usage_bytes,
+                quota_bytes=lab.clips.quota_bytes,
+            )
+
+        return _call(_save)
+
+    @router.get("/snapshots/{snap_id}")
+    async def get_snapshot(request: Request, snap_id: str) -> dict[str, Any]:
+        lab = _lab(request)
+        assert lab.snapshots is not None
+        return _call(lambda: lab.snapshots.get(snap_id))  # type: ignore[union-attr]
+
+    @router.patch("/snapshots/{snap_id}")
+    async def patch_snapshot(
+        request: Request, snap_id: str, body: SnapshotPatchRequest
+    ) -> dict[str, Any]:
+        lab = _lab(request)
+        assert lab.snapshots is not None
+        patch = body.model_dump(exclude_unset=True)
+        return _call(lambda: lab.snapshots.update(snap_id, patch))  # type: ignore[union-attr]
+
+    @router.delete("/snapshots/{snap_id}")
+    async def delete_snapshot(
+        request: Request, snap_id: str, confirm: bool = Query(default=False)
+    ) -> dict[str, Any]:
+        lab = _lab(request)
+        assert lab.snapshots is not None
+        trash_id = _call(lambda: lab.snapshots.trash(snap_id, confirm=confirm))  # type: ignore[union-attr]
+        return {
+            "deleted": snap_id,
+            "trash_id": trash_id,
+            "undo": f"/api/lab/snapshots/trash/{trash_id}/restore",
+        }
+
+    @router.get("/snapshots/{snap_id}/image")
+    async def snapshot_image(
+        request: Request,
+        snap_id: str,
+        kind: str = Query(default="raw"),
+        download: bool = Query(default=False),
+    ) -> FileResponse:
+        lab = _lab(request)
+        assert lab.snapshots is not None
+        path = _call(lambda: lab.snapshots.image_path(snap_id, kind=kind))  # type: ignore[union-attr]
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Snapshot image file is missing.")
+        media = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+        if download:
+            return FileResponse(str(path), media_type=media, filename=f"{snap_id}_{path.name}")
+        return FileResponse(str(path), media_type=media)
+
+    @router.get("/snapshots/{snap_id}/sidecar")
+    async def snapshot_sidecar(request: Request, snap_id: str) -> FileResponse:
+        lab = _lab(request)
+        assert lab.snapshots is not None
+        path = _call(lambda: lab.snapshots.sidecar_path(snap_id))  # type: ignore[union-attr]
+        return FileResponse(
+            str(path),
+            media_type="application/json",
+            filename=f"{snap_id}.json",
+        )
+
+    @router.post("/snapshots/{snap_id}/negative")
+    async def snapshot_export_negative(request: Request, snap_id: str) -> dict[str, Any]:
+        lab = _lab(request)
+        assert lab.snapshots is not None
+        return _call(
+            lambda: lab.snapshots.export_negative(  # type: ignore[union-attr]
+                snap_id,
+                usage_fn=lab.clips.usage_bytes,
+                quota_bytes=lab.clips.quota_bytes,
+            )
+        )
 
     return router
 

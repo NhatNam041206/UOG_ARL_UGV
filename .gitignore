@@ -5,10 +5,11 @@
 /recordings/
 /reports/
 
-# Web Lab local user data (profiles, webcam/uploaded clips, hard negatives): never commit
+# Web Lab local user data (profiles, webcam/uploaded clips, hard negatives, snapshots): never commit
 /profiles/
 /clips/
 /negatives/
+/snapshots/
 
 # Binary model / media artifacts (safety net: never commit models or images/videos)
 *.pt

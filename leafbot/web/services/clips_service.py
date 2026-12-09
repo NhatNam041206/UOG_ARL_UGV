@@ -199,6 +199,7 @@ class ClipStore:
         self.dir = self.lab_root / "clips"
         self.trash_dir = self.dir / TRASH_DIR_NAME
         self.negatives_dir = self.lab_root / "negatives"
+        self.snapshots_dir = self.lab_root / "snapshots"
         self.quota_bytes = int(quota_bytes)
         self._capture_factory: _CaptureFactory = capture_factory or _open_capture
         self._lock = threading.RLock()
@@ -207,7 +208,11 @@ class ClipStore:
 
     # ----- storage -----------------------------------------------------------------------
     def usage_bytes(self) -> int:
-        return dir_usage_bytes(self.lab_root / "clips") + dir_usage_bytes(self.negatives_dir)
+        return (
+            dir_usage_bytes(self.lab_root / "clips")
+            + dir_usage_bytes(self.negatives_dir)
+            + dir_usage_bytes(self.snapshots_dir)
+        )
 
     def storage_summary(self) -> dict[str, Any]:
         used = self.usage_bytes()
@@ -217,7 +222,10 @@ class ClipStore:
             "percent": round(100.0 * used / self.quota_bytes, 2) if self.quota_bytes else None,
             "clips_bytes": dir_usage_bytes(self.dir),
             "negatives_bytes": dir_usage_bytes(self.negatives_dir),
-            "privacy": "Clips stay on this machine and are git-ignored; never commit them.",
+            "snapshots_bytes": dir_usage_bytes(self.snapshots_dir),
+            "privacy": (
+                "Clips and snapshots stay on this machine and are git-ignored; never commit them."
+            ),
         }
 
     def set_quota(self, quota_bytes: int) -> None:
