@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import inspect
 import time
 from collections.abc import Callable
 from typing import Any, Literal
@@ -10,6 +11,8 @@ from typing import Any, Literal
 from leafbot.eval.run_record import build_run_record, write_run_record
 from leafbot.storage import ArtifactStore, atomic_write_bytes, atomic_write_text
 from leafbot.train.checkpoint_sync import CheckpointSyncer, deduplicate_results_csv
+from leafbot.train.colab_gate import enforce_training_gate
+from leafbot.train.drive_jobs import read_control_signal
 from leafbot.train.mmdet_train import train_mmdet
 from leafbot.train.rfdetr_train import train_rfdetr
 from leafbot.train.run_state import (
@@ -20,6 +23,8 @@ from leafbot.train.run_state import (
     compute_run_id,
 )
 from leafbot.train.ultralytics_train import train_ultralytics
+
+StopHook = Callable[[], str | bool | None]
 
 TrainerFn = Callable[..., dict[str, Any]]
 
@@ -51,6 +56,7 @@ def train_dummy(
     syncer: CheckpointSyncer,
     resume: str = "auto",
     stop_after_epoch: int | None = None,
+    should_stop: StopHook | None = None,
 ) -> dict[str, Any]:
     """Deterministic zero-dependency dummy trainer for queue, resume, and docs verification."""
     _ = (store, state_store)
@@ -68,6 +74,7 @@ def train_dummy(
 
     t0 = time.perf_counter()
     interrupted_early = False
+    stop_reason: str | None = None
     completed = start_epoch - 1
     best_map = 0.0
 
@@ -110,7 +117,15 @@ def train_dummy(
 
         if stop_after_epoch is not None and epoch >= stop_after_epoch:
             interrupted_early = True
+            stop_reason = f"stop_after_epoch:{stop_after_epoch}"
             break
+
+        if should_stop is not None:
+            sig = should_stop()
+            if sig:
+                interrupted_early = True
+                stop_reason = sig if isinstance(sig, str) else "stop_hook"
+                break
 
     deduplicate_results_csv(syncer.results_csv)
     for p in local_dir.glob("*"):
@@ -124,11 +139,30 @@ def train_dummy(
         "resumed_from_epoch": start_epoch - 1,
         "completed_epoch": completed,
         "interrupted_early": interrupted_early,
+        "stop_reason": stop_reason,
         "best_val_map50": best_map,
         "train_time_s": round(time.perf_counter() - t0, 3),
         "device": "cpu",
         "batch": 1,
     }
+
+
+def _compose_stop_hook(
+    artifact_store: ArtifactStore,
+    should_stop: StopHook | None,
+    *,
+    check_control_files: bool,
+) -> StopHook:
+    def _check() -> str | bool | None:
+        if check_control_files:
+            ctrl = read_control_signal(artifact_store.root)
+            if ctrl is not None:
+                return ctrl
+        if should_stop is not None:
+            return should_stop()
+        return None
+
+    return _check
 
 
 def train(
@@ -138,6 +172,9 @@ def train(
     resume: Literal["auto", "never", "force"] = "auto",
     heartbeat_interval_s: float = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
     stop_after_epoch: int | None = None,
+    should_stop: StopHook | None = None,
+    on_heartbeat: Callable[[], None] | None = None,
+    check_control_files: bool = True,
 ) -> dict[str, Any]:
     """Unified training wrapper dispatching by `run_cfg.family` with atomic Drive sync & resume."""
     if run_cfg.family not in TRAINERS:
@@ -147,6 +184,8 @@ def train(
         )
 
     artifact_store = store if store is not None else ArtifactStore()
+    enforce_training_gate(artifact_store.root)
+
     run_id = compute_run_id(run_cfg)
     run_dir = artifact_store.train_run_dir(run_id)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -160,6 +199,31 @@ def train(
             "skipped": True,
             "completed_epoch": current.epoch,
             "best_val_map50": current.best_val_map50,
+            "run_dir": str(run_dir),
+        }
+
+    stop_hook = _compose_stop_hook(
+        artifact_store, should_stop, check_control_files=check_control_files
+    )
+    pre_stop = stop_hook()
+    if pre_stop:
+        reason = pre_stop if isinstance(pre_stop, str) else "stop_hook"
+        if current.status == "pending":
+            state_store.transition("running", total_epochs=run_cfg.epochs)
+        interrupted_state = state_store.transition(
+            "interrupted",
+            epoch=current.epoch,
+            best_val_map50=current.best_val_map50,
+            stop_reason=reason,
+        )
+        return {
+            "run_id": run_id,
+            "status": interrupted_state.status,
+            "skipped": False,
+            "interrupted_early": True,
+            "stop_reason": reason,
+            "completed_epoch": interrupted_state.epoch,
+            "best_val_map50": interrupted_state.best_val_map50,
             "run_dir": str(run_dir),
         }
 
@@ -191,21 +255,28 @@ def train(
 
     state_store.transition("running", total_epochs=run_cfg.epochs)
     trainer_fn = TRAINERS[run_cfg.family]
+    trainer_kwargs: dict[str, Any] = {
+        "run_id": run_id,
+        "store": artifact_store,
+        "state_store": state_store,
+        "syncer": syncer,
+        "resume": resume,
+        "stop_after_epoch": stop_after_epoch,
+    }
+    sig = inspect.signature(trainer_fn)
+    if "should_stop" in sig.parameters or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    ):
+        trainer_kwargs["should_stop"] = stop_hook
 
     try:
-        with HeartbeatThread(state_store, interval_s=heartbeat_interval_s):
-            outcome = trainer_fn(
-                run_cfg,
-                run_id=run_id,
-                store=artifact_store,
-                state_store=state_store,
-                syncer=syncer,
-                resume=resume,
-                stop_after_epoch=stop_after_epoch,
-            )
+        with HeartbeatThread(
+            state_store, interval_s=heartbeat_interval_s, on_heartbeat=on_heartbeat
+        ):
+            outcome = trainer_fn(run_cfg, **trainer_kwargs)
     except BaseException as exc:
         if isinstance(exc, KeyboardInterrupt):
-            state_store.transition("interrupted")
+            state_store.transition("interrupted", stop_reason="KeyboardInterrupt")
         else:
             state_store.transition("failed", error=str(exc))
         raise
@@ -215,6 +286,7 @@ def train(
             "interrupted",
             epoch=outcome.get("completed_epoch"),
             best_val_map50=outcome.get("best_val_map50"),
+            stop_reason=outcome.get("stop_reason"),
         )
     else:
         final_state = state_store.transition(

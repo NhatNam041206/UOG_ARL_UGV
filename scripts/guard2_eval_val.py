@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from scripts.analysis.leaf_priors_features import match_predictions_to_gt
 
 from leafbot.confidence.box_refiner import BoxRefiner
 from leafbot.confidence.leafness_guard import LeafnessGuard
@@ -26,6 +25,7 @@ from leafbot.confidence.person_suppressor import PersonSuppressor
 from leafbot.core.config import BoxRefinerConfig, PersonSuppressorConfig
 from leafbot.core.types import Frame
 from leafbot.eval.coco_eval import evaluate_coco_dicts
+from scripts.analysis.leaf_priors_features import match_predictions_to_gt
 from scripts.guard2_common import (
     ACCEPT,
     DEFAULT_DATA_ROOT,

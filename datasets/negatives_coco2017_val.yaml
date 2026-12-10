@@ -1,0 +1,47 @@
+name: negatives_coco2017_val
+group: C
+task: negatives
+format: images_only
+license: >-
+  Annotations: CC BY 4.0 (COCO Consortium). Images: per-image Flickr Creative Commons
+  licences recorded in datasets/negatives_manifest.csv (CC BY-NC-SA 2.0: 769, CC BY-NC-ND 2.0:
+  760, CC BY 2.0: 475, CC BY-NC 2.0: 325, CC BY-SA 2.0: 221, CC BY-ND 2.0: 119, No known
+  copyright restrictions: 3). Per Boss Decision 1 (2026-12-08, personal demo project), no
+  images were excluded on licence; images stay strictly outside git under datasets_v2/negatives/.
+version: "2017-val-harvest-r3"
+homepage: https://cocodataset.org/#download
+files:
+  - filename: annotations_trainval2017.zip
+    url: http://images.cocodataset.org/annotations/annotations_trainval2017.zip
+    url_status: verified
+    sha256: 113a836d90195ee1f884e704da6304dfaaecff1f023f49b6ca93c4aaae470268
+    extract: false
+  - filename: val2017.zip
+    url: http://images.cocodataset.org/zips/val2017.zip
+    url_status: verified
+    sha256: 4f7e2ccb2866ec5041993c9cf2a952bbed69647b115d0f74da7ce8f4bef82f05
+    extract: false
+manual_download: false
+manual_instructions: >-
+  Download val2017.zip (815.59 MB) and annotations_trainval2017.zip (252.91 MB) into
+  <datasets_v2>/negatives/coco2017_val/ (1,068.49 MB total), then run:
+  python scripts/harvest_green_negatives.py --max-workers 2 --exclude-file datasets/negatives_hand_excluded.txt
+expected_images: 2672
+expected_annotations: 0
+expected_zip_bytes: 1068494225
+count_status: verified
+notes: >-
+  Harvested from all 5,000 COCO 2017 val images (2026-12-08) by scripts/harvest_green_negatives.py
+  into 3 disjoint groups using COCO annotations + downscaled (256px) green-content scores:
+  (1) easy=2,000 (low green: hsv_green_frac < 0.04, exg_otsu_frac < 0.05; indoor & people scenes,
+  zero plant/food/park-foliage classes); (2) green_hard_negative=500 (high green:
+  hsv_green_frac >= 0.0854 and largest_green_blob_frac >= 0.015; zero plant/food/wildlife/park
+  classes; 10 visually spotted outdoor bush/tree images hand-excluded via
+  datasets/negatives_hand_excluded.txt); (3) other_plant=172 (potted plant class 64 present;
+  kept strictly separate as coffee-only negatives, NOT leaf negatives). Audited via
+  leafbot.data.audit (2026-12-08): 2,672 valid JPGs, 0 corrupt, 0 exact byte dups, 0 pHash
+  near-dups (h<=6, 2,672/2,672 unique clusters), EXIF orientation 1 on all 2,672, resolution
+  200x145..640x640 (median 640x480). Stratified 50/50 dev (1,336) / locked test (1,336) split
+  stored in datasets/negatives_manifest.csv. Residual caveat: visual audit of the contact sheet
+  confirms a minority of outdoor COCO green_hard_negative images still contain incidental distant
+  trees/grass because COCO does not annotate background trees.

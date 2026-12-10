@@ -11,6 +11,14 @@ from pathlib import Path
 
 import pytest
 
+from leafbot.train.colab_gate import ALLOW_OFF_COLAB_TRAIN_ENV
+
+
+@pytest.fixture(autouse=True)
+def _allow_ci_dry_run_training(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Opt CI unit tests into off-Colab dry-run training (gate tests explicitly unset this)."""
+    monkeypatch.setenv(ALLOW_OFF_COLAB_TRAIN_ENV, "1")
+
 
 @pytest.fixture(scope="session")
 def random_pt_weights(tmp_path_factory: pytest.TempPathFactory) -> Path:

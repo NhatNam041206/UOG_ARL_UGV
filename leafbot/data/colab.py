@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import uuid
 import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
@@ -366,30 +367,99 @@ def make_colab_constraints(src: str | Path, dst: str | Path) -> dict[str, Any]:
 
 
 def setup_artifact_root(
-    use_drive: bool,
+    use_drive: bool = True,
     drive_path: str = "/content/drive/MyDrive/leafbot",
-    fallback: str = "/content/leafbot_artifacts",
+    fallback: str | None = None,
     *,
     off_colab: bool = False,
+    require_gpu: bool = True,
+    cuda_check: Any = None,
+    mount_check: Any = None,
 ) -> str:
-    """Choose ARTIFACT_ROOT: Drive (mounted here if requested) or the Colab local disk."""
-    if use_drive and not off_colab:
+    """Require Google Drive (mounted & writable) AND CUDA GPU; never fall back to local disk.
+
+    Boss rule (2026-12-08): training happens only when Google Drive is mounted and writable
+    AND `torch.cuda.is_available()` is True. `fallback` is retained only for backwards
+    signature compatibility and is never used as a silent local fallback.
+    """
+    _ = fallback
+    if not use_drive:
+        raise RuntimeError(
+            "Google Drive is required (use_drive=False is disallowed). "
+            "Silent fallback to Colab local disk is disabled."
+        )
+    if not off_colab:
         from google.colab import drive  # type: ignore[import-not-found]
 
         drive.mount("/content/drive")
-    if use_drive and Path(drive_path).is_dir():
-        root = drive_path
-        print(f"ARTIFACT_ROOT = {root} (Google Drive: checkpoints survive a disconnect).")
-    else:
-        root = fallback
-        if use_drive:
-            print(f"Drive path {drive_path} is not available; using {fallback} instead.")
-        print(
-            f"ARTIFACT_ROOT = {root} (Colab local disk). WARNING: everything here is lost when the "
-            "Colab runtime disconnects or is reset. Enable Drive for checkpoints that survive."
+
+    target = Path(drive_path)
+    normalized = str(target).replace("\\", "/")
+    if normalized == "/content/drive" or normalized.startswith("/content/drive/"):
+        drive_root = Path("/content/drive")
+        mydrive = Path("/content/drive/MyDrive")
+        mounted = (
+            bool(mount_check(drive_root))
+            if mount_check is not None
+            else (os.path.ismount(str(drive_root)) or mydrive.is_dir())
         )
+        if not mounted or not mydrive.is_dir():
+            raise RuntimeError(
+                f"Google Drive is not mounted at {drive_root} (needed for {target}). "
+                "Refusing to fall back to local disk."
+            )
+    elif mount_check is not None and not mount_check(target):
+        raise RuntimeError(
+            f"Drive path {target} is not mounted. Refusing to fall back to local disk."
+        )
+
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise RuntimeError(f"Drive path {target} is not writable: {exc}") from exc
+
+    if not target.is_dir():
+        raise RuntimeError(f"Drive path {target} is not a directory.")
+
+    probe = target / f".leafbot_write_probe.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    payload = b"leafbot-drive-probe\n"
+    try:
+        with probe.open("wb") as fh:
+            fh.write(payload)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        if probe.stat().st_size != len(payload):
+            raise OSError("write probe size mismatch")
+    except OSError as exc:
+        raise RuntimeError(f"Drive path {target} is not writable: {exc}") from exc
+    finally:
+        try:
+            probe.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    if require_gpu:
+        if cuda_check is not None:
+            cuda_ok = bool(cuda_check())
+        else:
+            try:
+                import torch
+
+                cuda_ok = bool(torch.cuda.is_available())
+            except ImportError:
+                cuda_ok = False
+        if not cuda_ok:
+            raise RuntimeError(
+                "Colab GPU is required: torch.cuda.is_available() is False. "
+                "Attach a GPU runtime (Runtime > Change runtime type > GPU) and restart."
+            )
+
+    root = str(target)
     os.environ["ARTIFACT_ROOT"] = root
-    Path(root).mkdir(parents=True, exist_ok=True)
+    print(f"ARTIFACT_ROOT = {root} (Google Drive verified writable; CUDA GPU verified).")
     return root
 
 
@@ -1120,14 +1190,23 @@ def run_training(
     coco_val: str | Path,
     images_root: str | Path,
     max_hours: float | None,
+    heartbeat_interval_s: float = 120.0,
+    stop_after_epoch: int | None = None,
+    should_stop: Any = None,
+    on_heartbeat: Any = None,
+    check_control_files: bool = True,
 ) -> dict[str, Any]:
-    """Run (or resume) the training queue. Re-running resumes; `done` runs are skipped."""
+    """Run (or resume) the training queue with Colab+Drive+GPU gate, heartbeat, and stop hooks."""
     from leafbot.storage import ArtifactStore
+    from leafbot.train.colab_gate import enforce_training_gate
     from leafbot.train.queue import run_queue
+
+    store = ArtifactStore(artifact_root)
+    enforce_training_gate(store.root)
 
     summary = run_queue(
         sweep_path,
-        store=ArtifactStore(artifact_root),
+        store=store,
         dataset_version=dataset_version,
         data_yaml=str(data_yaml),
         max_hours=max_hours,
@@ -1136,9 +1215,42 @@ def run_training(
         negatives_dir=None,
         export_onnx=True,
         register_model=True,
+        stop_after_epoch=stop_after_epoch,
+        heartbeat_interval_s=heartbeat_interval_s,
+        should_stop=should_stop,
+        on_heartbeat=on_heartbeat,
+        check_control_files=check_control_files,
     )
     print("Queue summary:", json.dumps(summary, default=str)[:800])
     return summary
+
+
+def run_drive_jobs(
+    artifact_root: str | Path,
+    *,
+    repo_root: str | Path | None = None,
+    poll_interval_s: float = 30.0,
+    max_polls: int | None = None,
+    max_jobs: int | None = None,
+    stop_when_idle: bool = False,
+) -> list[dict[str, Any]]:
+    """Run the Drive job worker (`<DRIVE>/leafbot/jobs/pending/*.json`) with PAUSE/STOP support."""
+    from leafbot.train.colab_gate import enforce_training_gate
+    from leafbot.train.drive_jobs import DriveJobRunner
+
+    enforce_training_gate(artifact_root)
+    runner = DriveJobRunner(
+        artifact_root,
+        repo_root=repo_root,
+        poll_interval_s=poll_interval_s,
+    )
+    events = runner.run_loop(
+        max_polls=max_polls,
+        max_jobs=max_jobs,
+        stop_when_idle=stop_when_idle,
+    )
+    print("Drive worker events:", json.dumps(events, default=str)[:800])
+    return events
 
 
 def evaluate_and_compare(

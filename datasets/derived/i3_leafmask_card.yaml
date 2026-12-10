@@ -1,0 +1,152 @@
+name: i3_leafmask
+location: <datasets_v2>/derived/i3_leafmask
+built_by: scripts/v2_train_sets.py + scripts/v2_train_sets_build.py (worktree phase/train-data, uncommitted
+  at build time)
+seed: 42
+split_method: D4-invariant pHash near-duplicate clusters (Hamming <= 4) united with group hints; whole
+  groups assigned train/val/test 70/15/15 by a seeded stratified greedy fill (leafbot/data/v2_splits.py);
+  one master assignment shared by i2, i3 and i4
+exact_duplicates:
+  dropped_per_source:
+    bracol: 1
+    cocoa_swolset: 5
+    coleaf: 26
+    jmuben: 20533
+    jmuben2: 34260
+  label_conflict_members_dropped:
+    cocoa_swolset: 2
+    coleaf: 14
+near_duplicates:
+  pool_items_before_thinning: 31950
+  items_after_jmuben_cluster_thinning: 29197
+  near_duplicate_pairs_found: 10000
+  largest_group: 1519
+  largest_groups_composition:
+    g497:
+      bracol: 3
+      citrus_lemon: 613
+      cocoa_swolset: 246
+      coleaf: 157
+    g5432:
+      deepweeds: 1519
+    g5434:
+      deepweeds: 1076
+    g5435:
+      deepweeds: 1226
+    g5439:
+      deepweeds: 950
+    g5446:
+      deepweeds: 867
+leakage_check:
+  cross_split_pairs:
+    train-test: 0
+    train-val: 0
+    val-test: 0
+  file_sha_mismatches: 0
+  hamming_threshold: 4
+  identical_file_sha_across_splits: 0
+  images: 5259
+  method: dense, D4 variants, from stored files
+  set: i3_leafmask
+  total_cross_split_pairs: 0
+test_lock:
+  locked_utc: '2026-12-09T19:35:09+00:00'
+  rule: test split is final; nobody tunes anything on it
+  test_items: 553
+  test_list_sha256: dbdf6ed4f3520f8cdae1d6174c6356c546f5ba02a0f7dad21c02177d1a2f2786
+image_policy: all images resized to <= 384 px on the long side, JPEG quality 95, EXIF applied
+task: 'I3: box-prompted leaf mask (fine-tune / evaluate segmentation)'
+mask_kinds:
+  real_3class: BRACOL expert masks (0 background, 1 leaf, 2 symptom), whole image, lab white paper
+  real_polygon: RoCoLe / BRACOT leaf polygons from the detector data (wsl_v2), one item per polygon, crop
+    with 15 percent context, mask = that polygon only
+  pseudo_otsu_mincolour: Otsu on the darkest colour channel for BRACOL (no expert mask) and CoLeaf white-background
+    images, train split only
+sources:
+  bracol:
+    licence: CC BY 4.0 (R2 card datasets/bracol.yaml)
+    raw_files: 1747
+    after_exact_dedupe_pool_items: 1746
+    group_key: none; near-duplicate (D4 pHash <= 4) clusters only
+  coleaf:
+    licence: CC BY 4.0 (datasets/coleaf.yaml)
+    raw_files: 1006
+    after_exact_dedupe_pool_items: 966
+    group_key: none; near-duplicate clusters only
+  rocole:
+    licence: CC BY 4.0 (datasets/rocole.yaml)
+    raw_files: null
+    after_exact_dedupe_pool_items: 1558
+    group_key: plant id C<x>P<y> from the file name, plus near-duplicate clusters
+  bracot:
+    licence: CC BY 4.0 (datasets/bracot.yaml)
+    raw_files: null
+    after_exact_dedupe_pool_items: 1662
+    group_key: capture minute from the file name (time proxy, not a tree id), plus source image
+counts:
+  box_jitter: each side shifted uniformly by +-8 percent of box size, seeded per uid
+  bracol_unexpected_mask_pixels: 0
+  crop_level_near_duplicate_fix:
+    clusters_spanning_splits: 6
+    items_moved: 6
+    pairs: 580
+    pseudo_dropped: 0
+  field_skipped: {}
+  items: 5259
+  note: pseudo masks exist only in train; val/test contain real masks only
+  per_split_kind:
+    test|real_3class: 76
+    test|real_polygon: 477
+    train|pseudo_otsu_mincolour: 1539
+    train|real_3class: 355
+    train|real_polygon: 2253
+    val|real_3class: 69
+    val|real_polygon: 490
+  per_split_source:
+    test|bracol: 76
+    test|bracot: 243
+    test|rocole: 234
+    train|bracol: 1223
+    train|bracot: 1167
+    train|coleaf: 671
+    train|rocole: 1086
+    val|bracol: 69
+    val|bracot: 252
+    val|rocole: 238
+  pseudo_added:
+    bracol: 868
+    coleaf: 671
+  pseudo_method_chosen: otsu_mincolour
+  pseudo_method_eval_on_real_bracol_heldout:
+    otsu_mincolour:
+      frac_below_0.8: 0.0
+      mean_iou: 0.9769
+      median_iou: 0.9854
+      n: 145
+      p10_iou: 0.9515
+  pseudo_method_eval_on_real_bracol_train:
+    otsu_grabcut:
+      frac_below_0.8: 0.0056
+      mean_iou: 0.9759
+      median_iou: 0.9849
+      n: 355
+      p10_iou: 0.9548
+    otsu_mincolour:
+      frac_below_0.8: 0.0056
+      mean_iou: 0.9778
+      median_iou: 0.987
+      n: 355
+      p10_iou: 0.9534
+  pseudo_rejected:
+    area_frac_outside_0.05_0.90: 6
+    not_train_split(excluded): 667
+boxes: box_gt = mask bounding box; box_jittered = box_gt with each side shifted by up to +-8 percent of
+  the box size (seeded per uid); both in stored-image pixels
+known_biases:
+- Pseudo masks are only as good as the measured IoU against real BRACOL masks (counts.pseudo_method_eval_*);
+  they are train-only so val/test use real masks.
+- Real masks cover three coffee sources only (lab BRACOL, field RoCoLe, field BRACOT); RoCoLe has one
+  leaf per photo, BRACOT has overlapping leaves.
+- BRACOL official 400/50/50 seg split is NOT used; the master split is leaf-ID synced across i2/i3/i4,
+  so numbers are not comparable with the Esgario paper.
+- Instance crops keep neighbouring leaves unmasked (background label) when present.

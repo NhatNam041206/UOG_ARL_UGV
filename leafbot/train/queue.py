@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,8 @@ from leafbot.core.config import PipelineConfig
 from leafbot.eval.coco_eval import evaluate_detector_on_coco
 from leafbot.export.onnx_export import export_ultralytics_to_onnx
 from leafbot.storage import ArtifactStore, atomic_write_json, sha256_file
+from leafbot.train.colab_gate import enforce_training_gate
+from leafbot.train.drive_jobs import read_control_signal
 from leafbot.train.registry import ModelEntry, ModelRegistry
 from leafbot.train.run_state import (
     DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
@@ -22,7 +25,7 @@ from leafbot.train.run_state import (
     TrainRunConfig,
     compute_run_id,
 )
-from leafbot.train.train import train
+from leafbot.train.train import StopHook, train
 
 FAMILY_DEFAULT_LICENSE: dict[str, str] = {
     "ultralytics": "AGPL-3.0",
@@ -310,16 +313,23 @@ def run_queue(
     register_model: bool = True,
     stop_after_epoch: int | None = None,
     heartbeat_interval_s: float = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
+    should_stop: StopHook | None = None,
+    on_heartbeat: Callable[[], None] | None = None,
+    check_control_files: bool = True,
 ) -> dict[str, Any]:
     """Expand `sweep_path`, persist `queue/<name>.json`, and process runs resumable in order.
 
     Rules:
+    - Enforces the Colab + Drive + GPU training gate before starting.
     - `done` runs are skipped (zero duplicate work when re-running).
     - `failed` runs are skipped unless `retry_failed=True`.
     - `interrupted`, `running` (stale or active), and `pending` runs are resumed/started.
+    - Checks `<artifact_root>/control/{STOP,PAUSE}` and `should_stop` between runs & at epoch end.
     - When `max_hours` is reached, no new runs are started and the queue stops cleanly.
     """
     artifact_store = store if store is not None else ArtifactStore()
+    enforce_training_gate(artifact_store.root)
+
     sweep_file = Path(sweep_path)
     sweep_name, configs = expand_sweep(
         sweep_file,
@@ -348,10 +358,20 @@ def run_queue(
 
     queue_file = _write_queue_file(artifact_store, sweep_name, sweep_file, queue_entries)
 
+    def _poll_stop() -> str | bool | None:
+        if check_control_files:
+            ctrl = read_control_signal(artifact_store.root)
+            if ctrl is not None:
+                return ctrl
+        if should_stop is not None:
+            return should_stop()
+        return None
+
     started_at = time.monotonic()
     executed_ids: list[str] = []
     skipped_ids: list[str] = []
     stopped_by_time_budget = False
+    stopped_by_control: str | None = None
 
     for idx, cfg in enumerate(configs):
         run_id = compute_run_id(cfg)
@@ -370,6 +390,11 @@ def run_queue(
             queue_entries[idx]["status"] = "failed"
             continue
 
+        ctrl_sig = _poll_stop()
+        if ctrl_sig:
+            stopped_by_control = ctrl_sig if isinstance(ctrl_sig, str) else "stop_hook"
+            break
+
         if max_hours is not None:
             elapsed_hours = (time.monotonic() - started_at) / 3600.0
             if elapsed_hours >= max_hours:
@@ -382,6 +407,9 @@ def run_queue(
             resume="auto",
             heartbeat_interval_s=heartbeat_interval_s,
             stop_after_epoch=stop_after_epoch,
+            should_stop=_poll_stop,
+            on_heartbeat=on_heartbeat,
+            check_control_files=check_control_files,
         )
         executed_ids.append(run_id)
 
@@ -406,6 +434,11 @@ def run_queue(
             queue_entries[idx]["model_id"] = post["model_id"]
         _write_queue_file(artifact_store, sweep_name, sweep_file, queue_entries)
 
+        after_sig = outcome.get("stop_reason") or _poll_stop()
+        if outcome.get("status") == "interrupted" and after_sig:
+            stopped_by_control = after_sig if isinstance(after_sig, str) else "stop_hook"
+            break
+
     _write_queue_file(artifact_store, sweep_name, sweep_file, queue_entries)
     return {
         "sweep_name": sweep_name,
@@ -414,5 +447,6 @@ def run_queue(
         "executed_ids": executed_ids,
         "skipped_ids": skipped_ids,
         "stopped_by_time_budget": stopped_by_time_budget,
+        "stopped_by_control": stopped_by_control,
         "runs": queue_entries,
     }

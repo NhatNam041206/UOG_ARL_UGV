@@ -1,0 +1,259 @@
+name: i2_species
+location: <datasets_v2>/derived/i2_species
+built_by: scripts/v2_train_sets.py + scripts/v2_train_sets_build.py (worktree phase/train-data, uncommitted
+  at build time)
+seed: 42
+split_method: D4-invariant pHash near-duplicate clusters (Hamming <= 4) united with group hints; whole
+  groups assigned train/val/test 70/15/15 by a seeded stratified greedy fill (leafbot/data/v2_splits.py);
+  one master assignment shared by i2, i3 and i4
+exact_duplicates:
+  dropped_per_source:
+    bracol: 1
+    cocoa_swolset: 5
+    coleaf: 26
+    jmuben: 20533
+    jmuben2: 34260
+  label_conflict_members_dropped:
+    cocoa_swolset: 2
+    coleaf: 14
+near_duplicates:
+  pool_items_before_thinning: 31950
+  items_after_jmuben_cluster_thinning: 29197
+  near_duplicate_pairs_found: 10000
+  largest_group: 1519
+  largest_groups_composition:
+    g497:
+      bracol: 3
+      citrus_lemon: 613
+      cocoa_swolset: 246
+      coleaf: 157
+    g5432:
+      deepweeds: 1519
+    g5434:
+      deepweeds: 1076
+    g5435:
+      deepweeds: 1226
+    g5439:
+      deepweeds: 950
+    g5446:
+      deepweeds: 867
+leakage_check:
+  cross_split_pairs:
+    train-test: 0
+    train-val: 0
+    val-test: 0
+  file_sha_mismatches: 0
+  hamming_threshold: 4
+  identical_file_sha_across_splits: 0
+  images: 14685
+  method: dense, D4 variants, from stored files
+  plain_phash_check:
+    after_removal_pairs: 0
+    hamming: 4
+    removed:
+    - dist: 4
+      split: val
+      uid: citrus_lemon-7c26141725
+    - dist: 4
+      split: test
+      uid: citrus_lemon-c036f33d96
+    - dist: 4
+      split: test
+      uid: cocoa_swolset-dce515f8e2
+  set: i2_species
+  total_cross_split_pairs: 0
+test_lock:
+  history:
+  - event: leakage removal (plain pHash <= 4 vs train), test not opened for tuning
+    old_test_items: 2162
+    old_test_list_sha256: bec2888e7888e2ca2db0b7b50e12cb1a82a845777edaa1845666f9d5af1e4718
+    removed_test:
+    - citrus_lemon-c036f33d96
+    - cocoa_swolset-dce515f8e2
+    removed_val:
+    - citrus_lemon-7c26141725
+    utc: '2026-12-09T20:07:23+00:00'
+  locked_utc: '2026-12-09T19:33:18+00:00'
+  rule: test split is final; nobody tunes anything on it
+  test_items: 2160
+  test_list_sha256: 2b0646a69e6ae5ab503710d50f73a2a13fea5e8857ef334b86d443a4d6b50ce7
+image_policy: all images resized to <= 384 px on the long side, JPEG quality 95, EXIF applied
+task: 'I2: coffee vs other classification of leaf crops'
+classes:
+  coffee: BRACOL, JMuBEN, JMuBEN2, CoLeaf, RoCoLe crops, BRACOT crops
+  other: citrus_lemon, cocoa_swolset, deepweeds (capped), COCO dev negative crops
+sources:
+  bracol:
+    licence: CC BY 4.0 (R2 card datasets/bracol.yaml)
+    raw_files: 1747
+    after_exact_dedupe_pool_items: 1746
+    group_key: none; near-duplicate (D4 pHash <= 4) clusters only
+  jmuben:
+    licence: CC BY 4.0 (datasets/jmuben.yaml)
+    raw_files: 22588
+    after_exact_dedupe_pool_items: 2055
+    group_key: none; D4 pHash clusters, one representative kept per cluster and label
+  jmuben2:
+    licence: CC BY 4.0 (datasets/jmuben2.yaml)
+    raw_files: 35962
+    after_exact_dedupe_pool_items: 1701
+    group_key: none; D4 pHash clusters, one representative kept per cluster and label
+  coleaf:
+    licence: CC BY 4.0 (datasets/coleaf.yaml)
+    raw_files: 1006
+    after_exact_dedupe_pool_items: 966
+    group_key: none; near-duplicate clusters only
+  rocole:
+    licence: CC BY 4.0 (datasets/rocole.yaml)
+    raw_files: null
+    after_exact_dedupe_pool_items: 1558
+    group_key: plant id C<x>P<y> from the file name, plus near-duplicate clusters
+  bracot:
+    licence: CC BY 4.0 (datasets/bracot.yaml)
+    raw_files: null
+    after_exact_dedupe_pool_items: 1662
+    group_key: capture minute from the file name (time proxy, not a tree id), plus source image
+  citrus_lemon:
+    licence: CC BY 4.0 (datasets/citrus_lemon.yaml)
+    raw_files: 1959
+    after_exact_dedupe_pool_items: 1959
+    group_key: none; near-duplicate clusters only
+  cocoa_swolset:
+    licence: CC BY 4.0 (datasets/cocoa_swolset.yaml)
+    raw_files: 1465
+    after_exact_dedupe_pool_items: 1458
+    group_key: folder + capture date when the file name has one, plus near-duplicate clusters
+  deepweeds:
+    licence: CC BY 4.0 images, Apache-2.0 code (datasets/deepweeds.yaml)
+    raw_files: 17509
+    after_exact_dedupe_pool_items: 17509
+    group_key: capture date from the file name (60 dates), plus near-duplicate clusters
+  coco_neg_dev:
+    licence: per-image COCO Flickr licences, several are NC / ND (datasets/negatives_coco2017_val.yaml)
+    raw_files: null
+    after_exact_dedupe_pool_items: 1336
+    group_key: source image
+counts:
+  deepweeds_selection:
+    test:
+      available: 2153
+      negative_selected: 90
+      selected: 450
+    train:
+      available: 12339
+      negative_selected: 420
+      selected: 2100
+    val:
+      available: 3017
+      negative_selected: 90
+      selected: 450
+  field_only_eval:
+    test|coffee: 609
+    test|other: 820
+    val|coffee: 621
+    val|other: 822
+  images: 14685
+  per_label_bg_declared:
+    coffee|field_coffee: 3220
+    coffee|field_leaf_patch: 1003
+    coffee|lab_white_lightbox: 966
+    coffee|lab_white_paper: 1746
+    other|coco_scene: 1336
+    other|field_cocoa: 1458
+    other|field_rangeland: 3000
+    other|lab_white_cutout: 1959
+  per_label_plain_border:
+    coffee|0: 4361
+    coffee|1: 2574
+    other|0: 5614
+    other|1: 2136
+  per_label_source:
+    coffee|bracol: 1746
+    coffee|bracot: 1662
+    coffee|coleaf: 966
+    coffee|jmuben: 695
+    coffee|jmuben2: 308
+    coffee|rocole: 1558
+    other|citrus_lemon: 1957
+    other|coco_neg_dev: 1336
+    other|cocoa_swolset: 1457
+    other|deepweeds: 3000
+  per_label_split_plain_border:
+    test|coffee|0: 647
+    test|coffee|1: 382
+    test|other|0: 820
+    test|other|1: 311
+    train|coffee|0: 3047
+    train|coffee|1: 1812
+    train|other|0: 3972
+    train|other|1: 1511
+    val|coffee|0: 667
+    val|coffee|1: 380
+    val|other|0: 822
+    val|other|1: 314
+  per_split_label:
+    test|coffee: 1029
+    test|other: 1131
+    train|coffee: 4859
+    train|other: 5483
+    val|coffee: 1047
+    val|other: 1136
+  per_split_source:
+    test|bracol: 261
+    test|bracot: 243
+    test|citrus_lemon: 286
+    test|coco_neg_dev: 200
+    test|cocoa_swolset: 195
+    test|coleaf: 143
+    test|deepweeds: 450
+    test|jmuben: 104
+    test|jmuben2: 46
+    test|rocole: 232
+    train|bracol: 1223
+    train|bracot: 1167
+    train|citrus_lemon: 1384
+    train|coco_neg_dev: 935
+    train|cocoa_swolset: 1064
+    train|coleaf: 677
+    train|deepweeds: 2100
+    train|jmuben: 486
+    train|jmuben2: 215
+    train|rocole: 1091
+    val|bracol: 262
+    val|bracot: 252
+    val|citrus_lemon: 287
+    val|coco_neg_dev: 201
+    val|cocoa_swolset: 198
+    val|coleaf: 146
+    val|deepweeds: 450
+    val|jmuben: 105
+    val|jmuben2: 47
+    val|rocole: 235
+  plain_border_threshold: 0.5
+  removed_plain_phash_leaks:
+  - dist: 4
+    split: val
+    uid: citrus_lemon-7c26141725
+  - dist: 4
+    split: test
+    uid: citrus_lemon-c036f33d96
+  - dist: 4
+    split: test
+    uid: cocoa_swolset-dce515f8e2
+  sampler_weight_rule: 'train only; class mass 0.5 each; coffee: rocole .25 bracot .25 bracol 1/6 coleaf
+    1/6 jmuben+jmuben2 1/6 (of class); other: 0.25 per source; weights rescaled to mean 1'
+coco_negatives: only the DEV half of datasets_v2/negatives (1,336 images); one seeded random crop (15-65
+  percent of the image area, aspect 0.6-1.6) per image; the locked TEST half is untouched
+known_biases:
+- 'Background shortcut (docs/design L2 guard): most coffee images come from white-background lab sets
+  (BRACOL, CoLeaf) while most ''other'' images are field scenes; see counts.per_label_plain_border and
+  counts.per_label_split_plain_border (measured: at least 50 percent of the border frame is bright and
+  neutral, min(R,G,B) >= 150 and max-min <= 30). Use eval_field_only.csv (plain_border = 0 and not a declared
+  lab source) for the shortcut-free evaluation and neutralise/swap backgrounds when training.'
+- JMuBEN/JMuBEN2 are 128x128 leaf patches (lesion regions), not whole leaves.
+- citrus_lemon is white-background cut-outs, so it is also a lab-style 'other' source.
+- RoCoLe is Robusta, the other coffee sources are Arabica.
+- COCO crops are random crops, not leaf-like proposals; they are easy negatives.
+- Splits of RoCoLe/BRACOT differ from the detector (wsl_v2) split; see _pool/split_summary.json field_master_split_vs_detector_split
+  before evaluating the full pipeline on detector-test images.
+- COCO licences include NC/ND terms; keep derived COCO crops out of any redistribution.

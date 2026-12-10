@@ -10,6 +10,12 @@ import typer
 import yaml
 
 from leafbot.storage import ArtifactStore
+from leafbot.train.colab_gate import enforce_training_gate
+from leafbot.train.drive_jobs import (
+    DriveJobRunner,
+    clear_control_signal,
+    write_control_signal,
+)
 from leafbot.train.local_driver import LocalTrainConfig, run_local_pipeline
 from leafbot.train.queue import get_queue_status, run_queue
 from leafbot.train.registry import ModelRegistry, sync_models
@@ -56,11 +62,12 @@ def train_run_cmd(
 ) -> None:
     """Run a single training config with atomic checkpoint sync and auto-resume."""
     try:
+        store = ArtifactStore(artifact_root)
+        enforce_training_gate(store.root)
         raw = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
         if data_yaml is not None:
             raw["data_yaml"] = str(data_yaml)
         run_cfg = TrainRunConfig.model_validate(raw)
-        store = ArtifactStore(artifact_root)
         outcome = train(
             run_cfg,
             store=store,
@@ -123,6 +130,7 @@ def train_queue_cmd(
     """Expand a sweep YAML and process runs in order (skip done, resume interrupted)."""
     try:
         store = ArtifactStore(artifact_root)
+        enforce_training_gate(store.root)
         summary = run_queue(
             sweep,
             store=store,
@@ -318,6 +326,78 @@ def train_local_cmd(
         f"executed={len(q['executed_ids'])}, skipped={len(q['skipped_ids'])}, "
         f"evaluated={len(summary['evaluated'])}, leaderboard={summary['leaderboard_md']}"
     )
+
+
+@train_app.command(name="worker")
+def train_worker_cmd(
+    artifact_root: Annotated[
+        Path | None,
+        typer.Option("--artifact-root", help="Drive ARTIFACT_ROOT directory."),
+    ] = None,
+    poll_seconds: Annotated[
+        float,
+        typer.Option("--poll-seconds", help="Seconds to wait between Drive job polls."),
+    ] = 30.0,
+    once: Annotated[
+        bool,
+        typer.Option("--once", help="Run a single poll/claim cycle and exit."),
+    ] = False,
+    max_jobs: Annotated[
+        int | None,
+        typer.Option("--max-jobs", help="Optional maximum number of jobs to process."),
+    ] = None,
+    stop_when_idle: Annotated[
+        bool,
+        typer.Option("--stop-when-idle", help="Exit once pending queue is empty."),
+    ] = False,
+) -> None:
+    """Poll `<DRIVE>/leafbot/jobs/pending/*.json`, run claimed sweeps, and honor PAUSE/STOP."""
+    try:
+        store = ArtifactStore(artifact_root)
+        enforce_training_gate(store.root)
+        runner = DriveJobRunner(store.root, poll_interval_s=poll_seconds)
+        if once:
+            ev = runner.run_once()
+            typer.echo(json.dumps(ev, indent=2, default=str))
+            return
+        events = runner.run_loop(max_jobs=max_jobs, stop_when_idle=stop_when_idle)
+        typer.echo(json.dumps({"events": events}, indent=2, default=str))
+    except Exception as exc:
+        typer.echo(f"Train worker error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+
+@train_app.command(name="control")
+def train_control_cmd(
+    signal: Annotated[
+        Literal["PAUSE", "STOP"],
+        typer.Option("--signal", help="Control signal file under <artifact_root>/control/."),
+    ],
+    artifact_root: Annotated[
+        Path | None,
+        typer.Option("--artifact-root", help="Drive ARTIFACT_ROOT directory."),
+    ] = None,
+    clear: Annotated[
+        bool,
+        typer.Option("--clear", help="Remove the control file instead of creating it."),
+    ] = False,
+    note: Annotated[
+        str,
+        typer.Option("--note", help="Optional human note written inside the control file."),
+    ] = "",
+) -> None:
+    """Create or clear `<DRIVE>/leafbot/control/PAUSE` or `STOP`."""
+    try:
+        store = ArtifactStore(artifact_root)
+        if clear:
+            removed = clear_control_signal(store.root, signal)
+            typer.echo(f"Control {signal}: {'removed' if removed else 'not present'}")
+        else:
+            path = write_control_signal(store.root, signal, note=note)
+            typer.echo(f"Control {signal} written: {path}")
+    except Exception as exc:
+        typer.echo(f"Train control error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
 
 
 @models_app.command(name="list")

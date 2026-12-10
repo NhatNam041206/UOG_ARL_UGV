@@ -18,6 +18,7 @@ import csv
 import datetime as dt
 import json
 import math
+import os
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -27,7 +28,6 @@ import cv2
 import numpy as np
 from scipy.optimize import minimize
 from scipy.stats import chi2
-from scripts.analysis.leaf_priors_features import match_predictions_to_gt
 
 from leafbot.confidence.calibrate import load_calibrator
 from leafbot.confidence.leafness_guard import LeafnessGuard, LeafnessGuardConfig
@@ -36,18 +36,26 @@ from leafbot.core.registry import DETECTORS, register_builtin_plugins
 from leafbot.core.types import Detection, Frame
 from leafbot.eval.coco_eval import evaluate_coco_dicts
 from leafbot.postprocess.filters import apply_postprocess
+from scripts.analysis.leaf_priors_features import match_predictions_to_gt
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DATA_ROOT = Path("~/leafbot-run/artifacts/data/training/wsl_v2")
-DEFAULT_NEG_ROOT = Path("datasets_v2/negatives")
+_ARTIFACT_ROOT = Path(
+    os.environ.get("ARTIFACT_ROOT", str(Path.home() / "leafbot-run" / "artifacts"))
+)
+DEFAULT_DATA_ROOT = _ARTIFACT_ROOT / "data" / "training" / "wsl_v2"
+DEFAULT_NEG_ROOT = Path(
+    os.environ.get("LEAFBOT_NEGATIVES_ROOT", str(REPO_ROOT.parent / "datasets_v2" / "negatives"))
+)
 DEFAULT_MANIFEST = REPO_ROOT / "datasets" / "negatives_manifest.csv"
-DEFAULT_OV_XML = Path("~/leafbot-run/artifacts/runs/bench_i1/exports/yolo26n_512/ov_int8/model.xml")
-DEFAULT_OV_CAL = Path(
-    "~/leafbot-run/artifacts/runs/bench_i1/eval/yolo26n_512_ov_int8/calibrator.json"
+DEFAULT_OV_XML = (
+    _ARTIFACT_ROOT / "runs" / "bench_i1" / "exports" / "yolo26n_512" / "ov_int8" / "model.xml"
+)
+DEFAULT_OV_CAL = (
+    _ARTIFACT_ROOT / "runs" / "bench_i1" / "eval" / "yolo26n_512_ov_int8" / "calibrator.json"
 )
 DEFAULT_Y11_ONNX = REPO_ROOT / "models" / "yolo11n_wsl_v2" / "model.onnx"
 DEFAULT_Y11_CAL = REPO_ROOT / "models" / "yolo11n_wsl_v2" / "calibrator.json"
-DEFAULT_OUT_DIR = Path("~/leafbot-run/artifacts/runs/guard_eval")
+DEFAULT_OUT_DIR = _ARTIFACT_ROOT / "runs" / "guard_eval"
 
 
 def wilson_ci_95(successes: int, n: int) -> list[float]:

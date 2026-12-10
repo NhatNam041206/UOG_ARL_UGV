@@ -15,10 +15,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from scripts.analysis.leaf_priors_features import match_predictions_to_gt
 
 from leafbot.confidence.box_refiner import BoxRefiner
 from leafbot.core.config import BoxRefinerConfig
+from scripts.analysis.leaf_priors_features import match_predictions_to_gt
 from scripts.guard2_common import ACCEPT, DEFAULT_OUT, MODELS, load_pickle, read_image
 
 

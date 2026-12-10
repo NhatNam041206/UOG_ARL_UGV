@@ -1,0 +1,12 @@
+# Hand-excluded COCO 2017 val stems removed after visual inspection of
+# docs/research/figures/r3_harvest_contact_sheet.png (unannotated outdoor bushes/trees)
+000000087875
+000000159399
+000000347265
+000000152771
+000000303893
+000000015746
+000000017029
+000000401862
+000000142238
+000000013201

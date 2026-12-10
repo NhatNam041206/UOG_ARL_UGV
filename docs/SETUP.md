@@ -88,10 +88,11 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
 ### 3.3 Install `leafbot` with extras
 
-- **Web app + local inference (CPU or CUDA PyTorch / ONNX Runtime):**
+- **Web app + local inference (CPU or CUDA PyTorch / ONNX Runtime / OpenVINO):**
   ```bash
   pip install -e ".[web,dev]"
   ```
+  *(Includes `openvino>=2024.0` for the bundled OpenVINO INT8 detector; use `pip install -e ".[openvino]"` for OpenVINO without the web UI.)*
 - **Web app + TensorRT FP16 acceleration (NVIDIA CUDA laptop):**
   ```bash
   pip install -e ".[web,trt,dev]"

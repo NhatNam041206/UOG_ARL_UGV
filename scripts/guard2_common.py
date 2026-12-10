@@ -28,7 +28,11 @@ from scripts.fit_leafness_guard import _build_detectors as _build_detectors_v1
 
 ACCEPT = 0.55
 POST_CFG = PostprocessConfig(min_box_px=24, nms_iou=0.6)
-DEFAULT_OUT = Path(os.environ.get("ARTIFACT_ROOT", "artifacts")) / "runs" / "guard2"
+DEFAULT_OUT = (
+    Path(os.environ.get("ARTIFACT_ROOT", str(Path.home() / "leafbot-run" / "artifacts")))
+    / "runs"
+    / "guard2"
+)
 DRAW_ROOT = DEFAULT_NEG_ROOT
 COCO_MANIFEST = DEFAULT_NEG_ROOT / "manifest.csv"
 DRAW_MANIFEST = DEFAULT_NEG_ROOT / "drawings" / "manifest.csv"

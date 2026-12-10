@@ -29,6 +29,7 @@ from leafbot.data.colab import (
     summarize_eda,
 )
 from leafbot.storage import ArtifactStore, atomic_copy
+from leafbot.train.colab_gate import enforce_training_gate
 from leafbot.train.notebook_helpers import build_comparison_report, evaluate_pending_done_runs
 from leafbot.train.queue import run_queue
 from leafbot.train.run_state import DEFAULT_HEARTBEAT_INTERVAL_SECONDS
@@ -123,8 +124,9 @@ def _discover_canonical_datasets(artifact_root: Path, cards_dir: Path) -> list[s
 
 
 def run_local_pipeline(cfg: LocalTrainConfig) -> dict[str, Any]:
-    """Execute the Drive-free local data + resumable queue + val-eval pipeline."""
+    """Execute the local data + resumable queue + val-eval pipeline (guarded off Colab)."""
     artifact_root = Path(cfg.artifact_root).expanduser().resolve()
+    enforce_training_gate(artifact_root)
     artifact_root.mkdir(parents=True, exist_ok=True)
     os.environ["ARTIFACT_ROOT"] = str(artifact_root)
 

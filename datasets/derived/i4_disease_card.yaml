@@ -1,0 +1,274 @@
+name: i4_disease
+location: <datasets_v2>/derived/i4_disease
+built_by: scripts/v2_train_sets.py + scripts/v2_train_sets_build.py (worktree phase/train-data, uncommitted
+  at build time)
+seed: 42
+split_method: D4-invariant pHash near-duplicate clusters (Hamming <= 4) united with group hints; whole
+  groups assigned train/val/test 70/15/15 by a seeded stratified greedy fill (leafbot/data/v2_splits.py);
+  one master assignment shared by i2, i3 and i4
+exact_duplicates:
+  dropped_per_source:
+    bracol: 1
+    cocoa_swolset: 5
+    coleaf: 26
+    jmuben: 20533
+    jmuben2: 34260
+  label_conflict_members_dropped:
+    cocoa_swolset: 2
+    coleaf: 14
+near_duplicates:
+  pool_items_before_thinning: 31950
+  items_after_jmuben_cluster_thinning: 29197
+  near_duplicate_pairs_found: 10000
+  largest_group: 1519
+  largest_groups_composition:
+    g497:
+      bracol: 3
+      citrus_lemon: 613
+      cocoa_swolset: 246
+      coleaf: 157
+    g5432:
+      deepweeds: 1519
+    g5434:
+      deepweeds: 1076
+    g5435:
+      deepweeds: 1226
+    g5439:
+      deepweeds: 950
+    g5446:
+      deepweeds: 867
+leakage_check:
+  cross_split_pairs:
+    train-test: 0
+    train-val: 0
+    val-test: 0
+  file_sha_mismatches: 0
+  hamming_threshold: 4
+  identical_file_sha_across_splits: 0
+  images: 5271
+  method: dense, D4 variants, from stored files
+  set: i4_disease
+  total_cross_split_pairs: 0
+test_lock:
+  locked_utc: '2026-12-09T19:36:55+00:00'
+  rule: test split is final; nobody tunes anything on it
+  test_items: 786
+  test_list_sha256: 818191cc681a00eb2ba1c57e5b4338cf9b39ff63897c4b3e5e1e01a0ca19dc4b
+image_policy: all images resized to <= 384 px on the long side, JPEG quality 95, EXIF applied
+task: 'I4: multi-label disease (partial labels) and severity'
+label_mapping:
+  bracol: predominant_stress 0 -> healthy; miner/rust/phoma/cercospora bool columns -> leaf_miner/rust/phoma/cercospora
+    (multi-label); 'undetermined' (5) rows keep their bool flags, rows with none are excluded; red_spider_mite
+    masked (m=0)
+  jmuben: 'folder: Cerscospora -> cercospora, Leaf rust -> rust, Phoma -> phoma; red_spider_mite masked'
+  jmuben2: 'folder: Healthy -> healthy, Miner -> leaf_miner; red_spider_mite masked'
+  rocole: healthy -> healthy; rust_level_1..4 -> rust; red_spider_mite -> red_spider_mite; leaf_miner,
+    phoma, cercospora masked (m=0)
+  coleaf: healthy -> healthy; nutrient deficiency leaves -> all disease bits 0 with m=1 and the healthy
+    bit masked (abiotic control)
+  loss_mask: y_<class> is the label, m_<class> = 1 when the source annotates that class (partial-label
+    masked BCE)
+sources:
+  bracol:
+    licence: CC BY 4.0 (R2 card datasets/bracol.yaml)
+    raw_files: 1747
+    after_exact_dedupe_pool_items: 1746
+    group_key: none; near-duplicate (D4 pHash <= 4) clusters only
+  jmuben:
+    licence: CC BY 4.0 (datasets/jmuben.yaml)
+    raw_files: 22588
+    after_exact_dedupe_pool_items: 2055
+    group_key: none; D4 pHash clusters, one representative kept per cluster and label
+  jmuben2:
+    licence: CC BY 4.0 (datasets/jmuben2.yaml)
+    raw_files: 35962
+    after_exact_dedupe_pool_items: 1701
+    group_key: none; D4 pHash clusters, one representative kept per cluster and label
+  coleaf:
+    licence: CC BY 4.0 (datasets/coleaf.yaml)
+    raw_files: 1006
+    after_exact_dedupe_pool_items: 966
+    group_key: none; near-duplicate clusters only
+  rocole:
+    licence: CC BY 4.0 (datasets/rocole.yaml)
+    raw_files: null
+    after_exact_dedupe_pool_items: 1558
+    group_key: plant id C<x>P<y> from the file name, plus near-duplicate clusters
+counts:
+  bracol_native_severity_vs_mask_lesion_pct:
+    '0':
+      max_pct: 0.0
+      median_pct: 0.0
+      min_pct: 0.0
+      n: 100
+    '1':
+      max_pct: 7.668
+      median_pct: 2.473
+      min_pct: 0.375
+      n: 239
+    '2':
+      max_pct: 12.385
+      median_pct: 6.198
+      min_pct: 2.772
+      n: 113
+    '3':
+      max_pct: 20.17
+      median_pct: 11.638
+      min_pct: 5.772
+      n: 36
+    '4':
+      max_pct: 30.739
+      median_pct: 16.87
+      min_pct: 13.778
+      n: 12
+  class_support_before_drop:
+    cercospora:
+      test: 57
+      train: 281
+      val: 63
+    healthy:
+      test: 162
+      train: 755
+      val: 162
+    leaf_miner:
+      test: 115
+      train: 557
+      val: 113
+    phoma:
+      test: 78
+      train: 374
+      val: 80
+    red_spider_mite:
+      test: 25
+      train: 116
+      val: 26
+    rust:
+      test: 265
+      train: 1196
+      val: 263
+  classes_dropped: []
+  classes_kept:
+  - healthy
+  - rust
+  - leaf_miner
+  - cercospora
+  - phoma
+  - red_spider_mite
+  drop_rule: drop a class when positives < 50 in total or < 5 in val or test
+  excluded:
+    bracol:ambiguous_label: 2
+  items: 5271
+  lesion_definition: lesion_px = symptom pixels; leaf_px = leaf + symptom pixels (full-resolution masks)
+  max_mask_lesion_pct: 30.739
+  per_source_plain_border:
+    bracol|0: 144
+    bracol|1: 1600
+    coleaf|0: 84
+    coleaf|1: 882
+    jmuben2|0: 308
+    jmuben|0: 605
+    jmuben|1: 90
+    rocole|0: 1558
+  per_split_source:
+    test|bracol: 261
+    test|coleaf: 143
+    test|jmuben: 104
+    test|jmuben2: 46
+    test|rocole: 232
+    train|bracol: 1222
+    train|coleaf: 677
+    train|jmuben: 486
+    train|jmuben2: 215
+    train|rocole: 1091
+    val|bracol: 261
+    val|coleaf: 146
+    val|jmuben: 105
+    val|jmuben2: 47
+    val|rocole: 235
+  positives:
+    cercospora:
+      per_source:
+        bracol: 322
+        coleaf: 0
+        jmuben: 79
+        jmuben2: 0
+        rocole: 0
+      per_split:
+        test: 57
+        train: 281
+        val: 63
+      total: 401
+    healthy:
+      per_source:
+        bracol: 272
+        coleaf: 6
+        jmuben: 0
+        jmuben2: 12
+        rocole: 789
+      per_split:
+        test: 162
+        train: 755
+        val: 162
+      total: 1079
+    leaf_miner:
+      per_source:
+        bracol: 489
+        coleaf: 0
+        jmuben: 0
+        jmuben2: 296
+        rocole: 0
+      per_split:
+        test: 115
+        train: 557
+        val: 113
+      total: 785
+    phoma:
+      per_source:
+        bracol: 355
+        coleaf: 0
+        jmuben: 177
+        jmuben2: 0
+        rocole: 0
+      per_split:
+        test: 78
+        train: 374
+        val: 80
+      total: 532
+    red_spider_mite:
+      per_source:
+        bracol: 0
+        coleaf: 0
+        jmuben: 0
+        jmuben2: 0
+        rocole: 167
+      per_split:
+        test: 25
+        train: 116
+        val: 26
+      total: 167
+    rust:
+      per_source:
+        bracol: 683
+        coleaf: 0
+        jmuben: 439
+        jmuben2: 0
+        rocole: 602
+      per_split:
+        test: 265
+        train: 1196
+        val: 263
+      total: 1724
+  severity_masks: 500
+severity:
+  bracol_native: csv column severity 0-4 (0:274 1:966 2:345 3:106 4:56 over 1,747 leaves in the source)
+  from_masks: lesion_pct = 100 * symptom_px / (leaf_px + symptom_px) at full resolution for the 500 BRACOL
+    masks (severity_masks.csv); the measured table per native grade is in counts.bracol_native_severity_vs_mask_lesion_pct
+  rocole_native: rust_level_1..4 (healthy = 0); red_spider_mite has no grade
+  unified_0_5_scale: 'not defined by any source: BRACOL native is 0-4 and RoCoLe is 0-4. The 0-5 mapping
+    in docs/design/pipeline_v2_design.md is a design proposal and is NOT applied here.'
+known_biases:
+- red_spider_mite exists only in RoCoLe (Robusta, field); rust is the only class in every source.
+- BRACOL (lab white paper) and JMuBEN (128 px patches) differ strongly from field RoCoLe crops.
+- Single-label folder datasets (JMuBEN) are treated as negative for the other annotated classes; co-occurrence
+  is unknown there (21.3 percent of BRACOL leaves have 2+ stresses).
+- Severity masks exist for 500 BRACOL leaves only; field severity ground truth is not in this set.

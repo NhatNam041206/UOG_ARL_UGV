@@ -93,10 +93,37 @@ def test_unpack_bundle_extracts_and_refuses_zip_slip(tmp_path: Path) -> None:
     assert not (tmp_path / "escape.txt").exists()
 
 
-def test_setup_artifact_root_falls_back_without_drive(tmp_path: Path, monkeypatch) -> None:
+def test_setup_artifact_root_requires_drive_and_gpu_no_silent_fallback(tmp_path: Path) -> None:
+    drive_dir = tmp_path / "drive_leafbot"
     fallback = tmp_path / "leafbot_artifacts"
-    root = setup_artifact_root(False, str(tmp_path / "nope"), str(fallback), off_colab=True)
-    assert Path(root) == fallback and fallback.is_dir()
+
+    # use_drive=False must raise a hard error and never fall back to local disk
+    with pytest.raises(RuntimeError, match="Google Drive is required"):
+        setup_artifact_root(False, str(drive_dir), str(fallback), off_colab=True)
+    assert not fallback.exists()
+
+    # Missing GPU must raise a hard error
+    with pytest.raises(RuntimeError, match="Colab GPU is required"):
+        setup_artifact_root(
+            True,
+            str(drive_dir),
+            str(fallback),
+            off_colab=True,
+            require_gpu=True,
+            cuda_check=lambda: False,
+        )
+
+    # Writable Drive + CUDA available succeeds
+    root = setup_artifact_root(
+        True,
+        str(drive_dir),
+        str(fallback),
+        off_colab=True,
+        require_gpu=True,
+        cuda_check=lambda: True,
+    )
+    assert Path(root) == drive_dir and drive_dir.is_dir()
+    assert not fallback.exists()
 
 
 def test_locate_dataset_missing_then_extracted_with_source_record(tmp_path: Path) -> None:

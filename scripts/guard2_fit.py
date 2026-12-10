@@ -21,13 +21,13 @@ from typing import Any
 import numpy as np
 import yaml
 from scipy.optimize import minimize
-from scripts.analysis.leaf_priors_features import match_predictions_to_gt
 from sklearn.metrics import roc_auc_score
 
 from leafbot.confidence.leafness_guard import LeafnessGuard, LeafnessGuardConfig
 from leafbot.confidence.photographic_cues import CUE_NAMES, normalise_cue
 from leafbot.core.types import Detection, Frame
 from leafbot.eval.coco_eval import evaluate_coco_dicts
+from scripts.analysis.leaf_priors_features import match_predictions_to_gt
 from scripts.fit_leafness_guard import summarize_fppi
 from scripts.guard2_common import (
     ACCEPT,

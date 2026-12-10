@@ -6,6 +6,7 @@ import logging
 import shutil
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -111,6 +112,7 @@ def train_ultralytics(
     syncer: CheckpointSyncer,
     resume: str = "auto",
     stop_after_epoch: int | None = None,
+    should_stop: Callable[[], str | bool | None] | None = None,
 ) -> dict[str, Any]:
     """Train or resume an Ultralytics YOLO model with per-epoch atomic Drive checkpoint syncing."""
     from ultralytics import YOLO
@@ -136,6 +138,7 @@ def train_ultralytics(
 
     resumed_from_epoch = 0
     interrupted_early = False
+    stop_reason: str | None = None
     last_completed_epoch = 0
     best_map50: float | None = None
     epochs_this_session = 0
@@ -147,7 +150,8 @@ def train_ultralytics(
         local_weights_dir = local_run_dir / "weights"
 
         def _on_model_save(trainer: Any) -> None:
-            nonlocal last_completed_epoch, best_map50, epochs_this_session, interrupted_early
+            nonlocal last_completed_epoch, best_map50, epochs_this_session
+            nonlocal interrupted_early, stop_reason
             completed_epoch = int(getattr(trainer, "epoch", 0)) + 1
             epochs_this_session += 1
             last_completed_epoch = completed_epoch
@@ -177,7 +181,16 @@ def train_ultralytics(
 
             if stop_after_epoch is not None and completed_epoch >= stop_after_epoch:
                 interrupted_early = True
+                stop_reason = f"stop_after_epoch:{stop_after_epoch}"
                 trainer.stop = True
+                return
+
+            if should_stop is not None:
+                sig = should_stop()
+                if sig:
+                    interrupted_early = True
+                    stop_reason = sig if isinstance(sig, str) else "stop_hook"
+                    trainer.stop = True
 
         if resume_ckpt is not None:
             local_weights_dir.mkdir(parents=True, exist_ok=True)
@@ -250,6 +263,7 @@ def train_ultralytics(
         "resumed_from_epoch": resumed_from_epoch,
         "completed_epoch": last_completed_epoch,
         "interrupted_early": interrupted_early,
+        "stop_reason": stop_reason,
         "best_val_map50": best_map50,
         "train_time_s": round(time.perf_counter() - session_start, 3),
         "device": device,

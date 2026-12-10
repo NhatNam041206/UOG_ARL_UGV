@@ -21,8 +21,8 @@ cd UOG_ARL_UGV
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -e . -c constraints.txt
-.\.venv\Scripts\python.exe -m pip install openvino==2026.5.0 onnxruntime matplotlib pycocotools -c constraints.txt
+.\.venv\Scripts\python.exe -m pip install -e ".[openvino]" -c constraints.txt
+.\.venv\Scripts\python.exe -m pip install onnxruntime matplotlib pycocotools -c constraints.txt
 ```
 
 Use `.\.venv\Scripts\python.exe` for every command below, so you never need to activate the environment (this avoids the PowerShell "running scripts is disabled" error). No PyTorch is needed.

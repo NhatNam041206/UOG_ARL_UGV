@@ -407,7 +407,7 @@ Every stage emits an explicit status so low-confidence inputs NEVER trigger a si
 
 ## 6. Training Design per Trainable Module (R2 Datasets & Leakage-Safe Splits)
 
-All datasets live read-only under `<datasets_v2>\` and `<colab_datasets>\`. Training data loaders stream from raw zips/manifests into canonical group-split indices stored under `<artifact_root>/data_v2/<stage>/splits.json`.
+All datasets live read-only under `<datasets_v2>/` and `<colab_datasets>/`. Training data loaders stream from raw zips/manifests into canonical group-split indices stored under `<artifact_root>/data_v2/<stage>/splits.json`.
 
 ### 6.1 Universal Anti-Leakage Rules
 1. **Mandatory pre-split deduplication:**

@@ -35,6 +35,7 @@ from leafbot.sinks.overlay import render_overlay
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from install_v2_models import install_v2_models  # noqa: E402
+from install_v2_models import main as install_v2_main  # noqa: E402
 
 
 class _ConstLinearNet(torch.nn.Module):
@@ -135,6 +136,18 @@ def test_resolve_v2_weights_path_and_installer_guards(
     assert set(manifest["stages"]) == {"i2", "i3", "i4"}
     assert (dest / "SHA256SUMS.txt").is_file()
     assert (dest / "i2" / "model.onnx").is_file()
+
+
+def test_install_v2_models_missing_src_emits_clear_cli_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing_src = tmp_path / "nonexistent_runs"
+    dest = tmp_path / "dest_v2"
+    rc = install_v2_main(["--src", str(missing_src), "--dest", str(dest)])
+    captured = capsys.readouterr()
+    assert rc == 2
+    assert "--src <unzipped>/v2_models" in captured.err
+    assert "Traceback" not in captured.err
 
 
 def test_onnx_species_ood_gate_bands(tmp_path: Path) -> None:

@@ -1,11 +1,11 @@
 # Leafbot Pipeline v2 — Phase R2 Dataset Research, Acquisition & Audit
 
 > **Scope:** Empirical acquisition, integrity verification (`SHA256SUMS`), streaming image/EXIF/pHash audit, taxonomy mapping, and leakage-safe split plan for Pipeline v2 (`L2` `coffee`/`other`, `L3` leaf mask eval, `L4` multi-label disease + `0–100%` / `0–5` severity).
-> **Rules:** Every count, resolution, EXIF distribution, hash, and duplicate rate below was measured directly from local raw archives on 2026-12-05 using `leafbot/data/audit.py` (`scripts/audit_dataset.py`). Raw archives under `<datasets_v2>\` and `<colab_datasets>\` (read-only) were never modified. No training or model downloads were performed.
+> **Rules:** Every count, resolution, EXIF distribution, hash, and duplicate rate below was measured directly from local raw archives on 2026-12-05 using `leafbot/data/audit.py` (`scripts/audit_dataset.py`). Raw archives under `<datasets_v2>/` and `<colab_datasets>/` (read-only) were never modified. No training or model downloads were performed.
 
 ---
 
-## 1. Acquisition Summary & Integrity (`<datasets_v2>\`)
+## 1. Acquisition Summary & Integrity (`<datasets_v2>/`)
 
 All automated downloads streamed sequentially (1 MB chunks, `>= 0.4 GiB` available-RAM guard, `SHA256SUMS` written per folder). Total new raw storage downloaded: **~5.08 GB** (well inside the 30 GB total budget and 8 GB per-dataset cap; `D:` retains `> 31 GB` free).
 
@@ -19,8 +19,8 @@ All automated downloads streamed sequentially (1 MB chunks, `>= 0.4 GiB` availab
 | **DeepWeeds** | `datasets/deepweeds.yaml` | Official `AlexOlsen/DeepWeeds` Google Drive `images.zip` + GitHub `labels.csv`, `LICENSE` (Zenodo `7939060` returns HTTP 403 to scripts) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (images); Apache-2.0 (code) | 492.1 MB | **Acquired** — `images.zip` (`491,516,047` B) + `labels.csv` + `SHA256SUMS` verified |
 | **Citrus Lemon (`citrus_lemon`)** | `datasets/citrus_lemon.yaml` | Mendeley `smz8ffbthy` v4 (`Lemon_Leaf_Dataset.zip` via public API) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | 57.9 MB | **Acquired** — SHA-256 & size verified against Mendeley API |
 | **CocoaSwolSet (`cocoa_swolset`)** | `datasets/cocoa_swolset.yaml` | Mendeley `hvwth9dsfd` v2 (`https://data.mendeley.com/datasets/hvwth9dsfd/2`) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | 0 MB *(7.73 GB full)* | **Manual download (`Leaves/` JPGs only)** — full v2 has 4.24 GB `.dng` RAW + `Stems/`/`Pods/`; Mendeley unauthenticated API omits nested folder names |
-| **RoCoLe** *(existing, read-only)* | `datasets/rocole.yaml` | `<colab_datasets>\rocole.zip` (Mendeley `c5yvn32dzg` v2) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | 2,245.6 MB *(existing)* | **Re-audited read-only** |
-| **BRACOT** *(existing, read-only)* | `datasets/bracot.yaml` | `<colab_datasets>\bracot.zip` (Mendeley `pmkbyjpf6k` v1) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | *(existing)* | **Re-audited read-only** |
+| **RoCoLe** *(existing, read-only)* | `datasets/rocole.yaml` | `<colab_datasets>/rocole.zip` (Mendeley `c5yvn32dzg` v2) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | 2,245.6 MB *(existing)* | **Re-audited read-only** |
+| **BRACOT** *(existing, read-only)* | `datasets/bracot.yaml` | `<colab_datasets>/bracot.zip` (Mendeley `pmkbyjpf6k` v1) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | *(existing)* | **Re-audited read-only** |
 
 ---
 
@@ -167,7 +167,7 @@ Combining all audited coffee disease datasets (after D4 deduplication of JMuBEN/
 1. **Collect & annotate 50–100 local field coffee canopy frames** from the target UGV/laptop camera (real lighting, shadows, specular glare, overlapping leaves):
    - Annotate **leaf instance polygons** (L3 eval) + **multi-label disease tags** (L4a) + **pixel lesion masks / severity %** (L4b) on ~150–300 visible leaves across healthy, rust, miner, cercospora/phoma, and glare/chlorotic cases. Include plant/tree ID and capture session in `manifest.csv` (`leafbot/data/manifest.py`).
 2. **Manual browser download — `CocoaSwolSet` (`Leaves/` JPGs only):**
-   - Open `https://data.mendeley.com/datasets/hvwth9dsfd/2` → navigate into `Leaves/` (`Young` + `Adult`) → download JPG/JPEG files only (skip `Stems/`, `Pods/`, and 4.24 GB `.dng` RAWs) → save to `<datasets_v2>\cocoa_swolset\`.
+   - Open `https://data.mendeley.com/datasets/hvwth9dsfd/2` → navigate into `Leaves/` (`Young` + `Adult`) → download JPG/JPEG files only (skip `Stems/`, `Pods/`, and 4.24 GB `.dng` RAWs) → save to `<datasets_v2>/cocoa_swolset/`.
 3. *(Optional, recommended if field L2/L4b gaps show up in Phase R3 benchmarks)*:
    - Export **`CLR_SAM_dataset` / `DL506`** (606 field rust pixel masks, CC BY 4.0) from Roboflow Universe (`https://universe.roboflow.com/clr-zky50/clr_sam`, `https://universe.roboflow.com/clr-zky50/dl506`) for extra field rust segmentation training data.
    - Fetch **`BDLemonLeaf`** (Mendeley `643f5bbc2t` v6, `Root.zip`, 96.24 MB, CC BY 4.0, 3,431 natural-background orchard lemon images at `640×480`) to complement white-background `citrus_lemon` for natural-field L2 OOD testing.

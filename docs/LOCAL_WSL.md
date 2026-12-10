@@ -5,9 +5,9 @@ export pipeline locally on a Windows laptop GPU via **WSL2 (Ubuntu 22.04)** with
 Google Drive.
 
 > **Filesystem rule:** Keep the Python virtual environment, extracted datasets, and run artifacts on
-> the WSL **ext4** filesystem (default `~/leafbot-run`), never under `/mnt/c` or `/mnt/d` (9P cross-OS
-> mounts are slow for thousands of small image/label files). Read-only dataset zips may stay on
-> `/mnt/d/...`; the repository worktree is installed editable in place.
+> the WSL **ext4** filesystem (default `~/leafbot-run`), never under Windows cross-OS mount paths
+> (9P mounts are slow for thousands of small image/label files). Read-only dataset zips may stay on
+> a mounted Windows drive; the repository worktree is installed editable in place.
 >
 > **Test-split rule:** Never open, train on, or tune with `splits/test.txt` or `coco_test.json` before
 > Phase P9 freeze. All local runs evaluate on `val` only.
@@ -154,7 +154,7 @@ the OpenVINO NNCF INT8 artifacts into the repository worktree before running `le
 
 ```bash
 source ~/leafbot-run/env.sh
-cd <workspace>/leafbot-vision-i1
+cd <repo-path>
 
 # 1. Stage the exported OpenVINO INT8 IR + val-fitted calibrator (git-ignored)
 mkdir -p models/yolo26n_512_ov_int8
@@ -173,11 +173,11 @@ When running from Windows (e.g. inside an isolated `.venv-win` with `openvino`),
 three files from the WSL ext4 UNC path into `models\yolo26n_512_ov_int8\`:
 
 ```powershell
-Set-Location <workspace>\leafbot-vision-i1
+Set-Location <repo-path>
 New-Item -ItemType Directory -Force models\yolo26n_512_ov_int8 | Out-Null
-Copy-Item <wsl-home>\leafbot-run\artifacts\runs\bench_i1\exports\yolo26n_512\ov_int8\model.xml models\yolo26n_512_ov_int8\
-Copy-Item <wsl-home>\leafbot-run\artifacts\runs\bench_i1\exports\yolo26n_512\ov_int8\model.bin models\yolo26n_512_ov_int8\
-Copy-Item <wsl-home>\leafbot-run\artifacts\runs\bench_i1\eval\yolo26n_512_ov_int8\calibrator.json models\yolo26n_512_ov_int8\
+Copy-Item \\wsl.localhost\Ubuntu-22.04\home\<wsl-user>\leafbot-run\artifacts\runs\bench_i1\exports\yolo26n_512\ov_int8\model.xml models\yolo26n_512_ov_int8\
+Copy-Item \\wsl.localhost\Ubuntu-22.04\home\<wsl-user>\leafbot-run\artifacts\runs\bench_i1\exports\yolo26n_512\ov_int8\model.bin models\yolo26n_512_ov_int8\
+Copy-Item \\wsl.localhost\Ubuntu-22.04\home\<wsl-user>\leafbot-run\artifacts\runs\bench_i1\eval\yolo26n_512_ov_int8\calibrator.json models\yolo26n_512_ov_int8\
 
 .\.venv-win\Scripts\python.exe -m leafbot.cli run -c configs\pipeline\v2_l1_cpu_fast.yaml -s folder:samples -o runs\l1_samples --mode sync
 ```

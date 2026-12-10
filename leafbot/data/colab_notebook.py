@@ -45,26 +45,23 @@ def _lines(text: str) -> list[str]:
 
 
 INTRO = """
-# Leafbot: Colab training, EDA, and comparison (upload-and-run notebook)
+# Leafbot: Colab training, EDA, and comparison (Colab GPU + Google Drive notebook)
 
-This notebook runs the whole training chain on Google Colab from one uploaded zip. No git clone and no
-Drive are needed (Drive is optional and recommended for checkpoints that survive a disconnect).
+**Standing rule (2026-12-08):** training runs **only** when Google Drive is mounted and writable **and**
+a Colab GPU (`torch.cuda.is_available()`) is attached. There is **no silent fallback** to Colab local disk
+or CPU.
 
 **Before you start (about 5 minutes):**
 1. Set the runtime to a GPU: *Runtime > Change runtime type > Hardware accelerator > GPU*.
-2. In the Colab file panel (folder icon on the left), upload **`leafbot-colab.zip`** to `/content`.
-3. For each real dataset you have, create the folder `/content/data_zips` (right-click > New folder) and
-   upload its archive there, named `<dataset>.zip` (the table in Step 3 lists every name). Datasets you
-   do not upload are listed as missing and skipped. Nothing is faked.
-4. Run the cells top to bottom (*Runtime > Run all* works; each step prints what it did).
+2. In the Colab file panel (folder icon on the left), upload **`leafbot-colab.zip`** to `/content`
+   (or copy it from Google Drive).
+3. Upload dataset archives to Google Drive at `MyDrive/leafbot/data_zips/<dataset>.zip` (or
+   `/content/data_zips/<dataset>.zip`). Datasets not present are listed as missing and skipped.
+4. Press *Runtime > Run all* once per session. Checkpoints, `status/runner.json`, and progress files sync
+   automatically through Google Drive to your laptop tracker. Use `MyDrive/leafbot/control/PAUSE` or
+   `STOP` to pause/stop cleanly at epoch end.
 
-To try the whole pipeline with **no real data**, set `DEMO_SYNTHETIC = True` in Step 2. The notebook then
-generates three synthetic datasets of different resolutions and leaf sizes, and runs EDA, the data
-preparation, a one-epoch CPU training run, evaluation, and the results download.
-
-`OFF_COLAB` (Step 0) is `False` on Colab. It is only set to `True` for headless tests outside Colab, which
-skip the three cells that cannot run there (the Colab Drive mount, the file download, and the Colab-only
-smoke level). Keep it `False` in Colab.
+`OFF_COLAB` (Step 0) is `False` on Colab. Keep it `False` in Colab.
 """
 
 STEP0_MD = """
@@ -138,35 +135,39 @@ runtime_report(warn=True)
 """
 
 STEP2_MD = """
-## Step 2. Settings
+## Step 2. Settings (Google Drive + GPU gate)
 
 Change the form fields on the right, then run the cell.
 
-- **USE_DRIVE**: mount Google Drive and use `DRIVE_PATH` as ARTIFACT_ROOT. Without Drive, everything is
-  stored on the Colab local disk and is **lost when the runtime disconnects**.
+- **USE_DRIVE**: must stay `True`. `setup_artifact_root` mounts Google Drive, verifies `DRIVE_PATH` is
+  mounted and writable, and verifies `torch.cuda.is_available()`. If Drive is not mounted/writable or no
+  GPU is attached, this cell raises a hard error (no silent fallback to local disk).
 - **SWEEP**: which training sweep to run (files in `configs/sweeps/`). The default `s0_first_run` is
   a first-run check: one model (YOLO26n) for 15 epochs, to prove the whole path on your data in
   minutes to an hour. The real model comparison is `s1_models_tier1` (50 epochs per model; it needs
   many GPU hours). `demo_tiny` is only for DEMO mode.
+- **RUN_DRIVE_JOBS**: when `True`, Step 7 polls `<DRIVE_PATH>/jobs/pending/*.json` using the atomic
+  Drive job worker (honoring `<DRIVE_PATH>/control/PAUSE` and `STOP` and updating
+  `<DRIVE_PATH>/status/runner.json`).
 - **MAX_HOURS**: the queue stops starting new runs after this many hours; re-running the cell resumes.
-- **DEMO_SYNTHETIC**: generate synthetic datasets and use the tiny CPU sweep (no real data needed).
+- **DEMO_SYNTHETIC**: generate synthetic datasets (still requires Drive + GPU on Colab).
 """
 
 STEP2_CODE = """
-# Form fields (Colab shows them as controls). Keep the defaults unless you know why not.
-USE_DRIVE = False  # @param {type:"boolean"}
+# Form fields (Colab shows them as controls). Keep USE_DRIVE = True (hard Drive + GPU gate).
+USE_DRIVE = True  # @param {type:"boolean"}
 DRIVE_PATH = "/content/drive/MyDrive/leafbot"  # @param {type:"string"}
 DATASET_VERSION = "colab_v1"  # @param {type:"string"}
 SWEEP = "s0_first_run"  # @param ["s0_first_run", "s1_models_tier1", "s1_models_tier2", "s2_imgsz", "demo_tiny"]  # noqa: E501
 MAX_HOURS = 1.0  # @param {type:"number"}
+HEARTBEAT_SECONDS = 120.0  # @param {type:"number"}
+RUN_DRIVE_JOBS = False  # @param {type:"boolean"}
 SEED = 42  # @param {type:"integer"}
 DEMO_SYNTHETIC = False  # @param {type:"boolean"}
 
 from leafbot.data.colab import setup_artifact_root  # noqa: E402
 
-ARTIFACT_ROOT = setup_artifact_root(
-    USE_DRIVE, DRIVE_PATH, f"{CONTENT}/leafbot_artifacts", off_colab=OFF_COLAB
-)
+ARTIFACT_ROOT = setup_artifact_root(USE_DRIVE, DRIVE_PATH, off_colab=OFF_COLAB, require_gpu=True)
 LOCAL_DATA = f"{CONTENT}/data_local"
 """
 
@@ -269,42 +270,46 @@ run_cli(["smoke", "--level", "colab"], off_colab=OFF_COLAB)
 """
 
 STEP7_MD = """
-## Step 7. Train (resumable queue)
+## Step 7. Train (resumable queue or Drive job worker)
 
 The queue skips `done` runs, resumes `interrupted` runs from the last checkpoint, and starts `pending`
-runs. It stops cleanly after `MAX_HOURS`; run this cell again to continue. Checkpoints go to
-`ARTIFACT_ROOT` every epoch.
+runs. Checkpoints and `status.json` heartbeats sync atomically to `ARTIFACT_ROOT` every epoch. Create
+`<DRIVE_PATH>/control/PAUSE` or `STOP` from your laptop to stop cleanly at epoch end or between runs.
+If `RUN_DRIVE_JOBS = True`, Colab instead polls `<DRIVE_PATH>/jobs/pending/*.json` and updates
+`<DRIVE_PATH>/status/runner.json`.
 """
 
 STEP7_CODE = """
-from leafbot.data.colab import resolve_sweep, run_training  # noqa: E402
+from leafbot.data.colab import resolve_sweep, run_drive_jobs, run_training  # noqa: E402
+from leafbot.train.colab_gate import enforce_training_gate  # noqa: E402
 
-device = "cpu"
-try:
-    import torch
-
-    device = "0" if torch.cuda.is_available() else "cpu"
-except ImportError:
-    device = "cpu"
+gate_info = enforce_training_gate(ARTIFACT_ROOT)
+print("Training gate OK:", gate_info)
 SWEEP_PATH = resolve_sweep(
     SWEEP,
     artifact_root=ARTIFACT_ROOT,
     repo_dir=REPO,
     demo=DEMO_SYNTHETIC,
-    device=device,
+    device="0",
     dataset_version=DATASET_VERSION,
 )
 """
 
 STEP7_RUN = """
-train_info = run_training(
-    SWEEP_PATH,
-    artifact_root=ARTIFACT_ROOT,
-    dataset_version=DATASET_VERSION,
-    data_yaml=data_info["local_data_yaml"],
-    coco_val=data_info["local_coco_val"],
-    images_root=data_info["local_images"],
-    max_hours=MAX_HOURS,
+train_info = (
+    run_drive_jobs(ARTIFACT_ROOT, repo_root=REPO, stop_when_idle=True)
+    if RUN_DRIVE_JOBS
+    else run_training(
+        SWEEP_PATH,
+        artifact_root=ARTIFACT_ROOT,
+        dataset_version=DATASET_VERSION,
+        data_yaml=data_info["local_data_yaml"],
+        coco_val=data_info["local_coco_val"],
+        images_root=data_info["local_images"],
+        max_hours=MAX_HOURS,
+        heartbeat_interval_s=HEARTBEAT_SECONDS,
+        check_control_files=True,
+    )
 )
 """
 

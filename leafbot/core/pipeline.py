@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 import time
@@ -28,6 +29,7 @@ from leafbot.core.registry import (
     TRACKERS,
     register_builtin_plugins,
 )
+from leafbot.core.run_logging import relative_path_label
 from leafbot.core.timing import time_stage
 from leafbot.core.types import (
     Detection,
@@ -41,6 +43,7 @@ from leafbot.crops.selector import select_crops
 from leafbot.postprocess.filters import apply_postprocess
 
 _SENTINEL: object = object()
+logger = logging.getLogger("leafbot.pipeline")
 
 
 @dataclass
@@ -84,15 +87,28 @@ class Pipeline:
         self.refiner: Any = POST_STAGES.create("box_refiner", cfg.refine)
         self.persistence: Any = POST_STAGES.create("persistence", cfg.persistence)
         self.sinks: list[Any] = [SINKS.create(sink.type, sink) for sink in cfg.sinks]
-        self.calibrator: Calibrator | None = (
-            load_calibrator(cfg.confidence.calibrator) if cfg.confidence.calibrator else None
-        )
+        self.stage_load_info: dict[str, dict[str, Any]] = {}
+        self.calibrator: Calibrator | None = None
+        if cfg.confidence.calibrator:
+            t_cal = time.perf_counter()
+            cal_label = relative_path_label(cfg.confidence.calibrator)
+            try:
+                self.calibrator = load_calibrator(cfg.confidence.calibrator)
+            except Exception as exc:
+                exc._leafbot_load_stage = "calibrator"  # type: ignore[attr-defined]
+                logger.error("Failed loading stage=calibrator path=%s: %s", cal_label, exc)
+                raise
+            cal_ms = (time.perf_counter() - t_cal) * 1000.0
+            self.stage_load_info["calibrator"] = {
+                "plugin": "calibrator",
+                "weights": cal_label,
+                "load_ms": round(cal_ms, 2),
+            }
+            logger.info("Loaded stage=calibrator path=%s (%.1f ms)", cal_label, cal_ms)
         self.reject_policy: RejectPolicy | None = self._build_reject_policy()
         self.allow_truncated_crops: bool = False
 
-        self.detector.load(cfg.detector.model_dump())
-        if warmup_frames > 0:
-            self.detector.warmup(warmup_frames)
+        self._load_stage("detector", self.detector, cfg.detector, warmup_frames)
 
         # Heavy L2-L4 stages are instantiated and loaded only when level >= L2 (L1 unchanged).
         self.classifier: Any | None = None
@@ -101,23 +117,77 @@ class Pipeline:
         self._heavy_cache: dict[int, _CachedHeavy] = {}
         if cfg.level in {"L2", "L3", "L4"}:
             self.classifier = CLASSIFIERS.create(cfg.classifier.type, cfg.classifier)
-            self.classifier.load(cfg.classifier.model_dump())
-            if warmup_frames > 0:
-                self.classifier.warmup(min(2, warmup_frames))
+            self._load_stage(
+                "classifier",
+                self.classifier,
+                cfg.classifier,
+                min(2, warmup_frames) if warmup_frames > 0 else 0,
+            )
         if cfg.level in {"L3", "L4"}:
             self.segmenter = SEGMENTERS.create(cfg.segmenter.type, cfg.segmenter)
-            self.segmenter.load(cfg.segmenter.model_dump())
-            if warmup_frames > 0:
-                self.segmenter.warmup(min(2, warmup_frames))
+            self._load_stage(
+                "segmenter",
+                self.segmenter,
+                cfg.segmenter,
+                min(2, warmup_frames) if warmup_frames > 0 else 0,
+            )
         if cfg.level == "L4":
             self.health = HEALTH.create(cfg.health.type, cfg.health)
-            self.health.load(cfg.health.model_dump())
-            if warmup_frames > 0:
-                self.health.warmup(min(2, warmup_frames))
+            self._load_stage(
+                "health",
+                self.health,
+                cfg.health,
+                min(2, warmup_frames) if warmup_frames > 0 else 0,
+            )
 
         self.dropped_frames: int = 0
         self.processed_frames: int = 0
         self._stop_event = threading.Event()
+
+    def _load_stage(self, stage: str, plugin: Any, cfg_model: Any, warmup_frames: int) -> None:
+        """Load and optionally warm up one stage plugin while recording timing/weight logs."""
+        plugin_name = getattr(plugin, "name", getattr(cfg_model, "type", type(plugin).__name__))
+        raw_weights = getattr(cfg_model, "weights", None)
+        logger.debug(
+            "Loading stage=%s plugin=%s weights=%s",
+            stage,
+            plugin_name,
+            relative_path_label(raw_weights) or "none",
+        )
+        t0 = time.perf_counter()
+        try:
+            plugin.load(cfg_model.model_dump())
+            if warmup_frames > 0:
+                plugin.warmup(warmup_frames)
+        except Exception as exc:
+            exc._leafbot_load_stage = stage  # type: ignore[attr-defined]
+            logger.error(
+                "Failed loading stage=%s plugin=%s weights=%s: %s",
+                stage,
+                plugin_name,
+                relative_path_label(raw_weights) or "none",
+                exc,
+            )
+            raise
+        load_ms = (time.perf_counter() - t0) * 1000.0
+        resolved_weights = (
+            getattr(plugin, "_weights_path", None)
+            or getattr(plugin, "weights_path", None)
+            or raw_weights
+        )
+        weights_label = relative_path_label(resolved_weights)
+        self.stage_load_info[stage] = {
+            "plugin": plugin_name,
+            "weights": weights_label,
+            "load_ms": round(load_ms, 2),
+        }
+        logger.info(
+            "Loaded stage=%s plugin=%s weights=%s (%.1f ms)",
+            stage,
+            plugin_name,
+            weights_label or "none",
+            load_ms,
+        )
 
     def _build_reject_policy(self) -> RejectPolicy:
         """Resolve RejectPolicy from calibrator metadata and explicit ConfidenceConfig fields."""

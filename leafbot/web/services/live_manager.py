@@ -269,6 +269,7 @@ class LiveSessionManager:
         self._show_labels: bool = True
         self._show_masks: bool = True
         self._raw_overlay: bool = False
+        self._overlay_rev: int = 0
         self._detector_reload_count: int = 0
         self._score_history: deque[float] = deque(maxlen=300)
         self._paced_wrapper: PacedSourceWrapper | None = None
@@ -608,6 +609,7 @@ class LiveSessionManager:
                 self._show_labels = bool(show_labels)
             if show_masks is not None:
                 self._show_masks = bool(show_masks)
+            self._overlay_rev += 1
             target_result = self._held_result if self._held else self._latest_result
             if target_result is not None:
                 self._latest_jpeg = self._encode_result_jpeg(
@@ -896,13 +898,25 @@ class LiveSessionManager:
                 with self._lock:
                     display_mode = self._display_mode
                     show_labels = self._show_labels
+                    show_masks = self._show_masks
+                    overlay_rev = self._overlay_rev
                 jpeg_bytes = self._encode_result_jpeg(
-                    result, display_mode=display_mode, show_labels=show_labels
+                    result,
+                    display_mode=display_mode,
+                    show_labels=show_labels,
+                    show_masks=show_masks,
                 )
 
                 payload: dict[str, Any] | None = None
                 with self._frame_cond:
                     if not self._held:
+                        if self._overlay_rev != overlay_rev:
+                            jpeg_bytes = self._encode_result_jpeg(
+                                result,
+                                display_mode=self._display_mode,
+                                show_labels=self._show_labels,
+                                show_masks=self._show_masks,
+                            )
                         if self._recorder is not None:
                             try:
                                 self._recorder.write(result.frame)

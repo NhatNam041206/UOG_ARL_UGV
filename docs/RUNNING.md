@@ -93,6 +93,20 @@ python -c "from leafbot.sources.video import VideoSource, VideoSourceConfig; fro
 leafbot run --source replay:runs/recordings/s01 --detector dummy --out runs/out_replay
 ```
 
+### 2.6 Pipeline v2 (L2–L4) on Camera or Video
+
+Install the external v2 ONNX models once (`python scripts/install_v2_models.py --src <unzipped>/v2_models`, see [PIPELINE_V2.md](PIPELINE_V2.md)), then run any v2 config (`webcam_openvino_l2.yaml`, `webcam_openvino_l3.yaml`, or `webcam_openvino_l4.yaml`):
+
+```bash
+# Video file in synchronous mode (writes schema-2 results.jsonl and overlay.mp4)
+leafbot run -c configs/pipeline/webcam_openvino_l4.yaml --source video:<path/to/clip.mp4> --mode sync --out runs/out_l4
+
+# Live webcam with display window (Ctrl+C to stop)
+leafbot run -c configs/pipeline/webcam_openvino_l4.yaml --show --out runs/out_cam_l4
+```
+
+*(If `leafbot` is not on `PATH` because the venv is not activated, use `python -m leafbot.cli run ...`.)*
+
 ---
 
 ## 3. Source Configuration Options Reference
@@ -121,7 +135,7 @@ leafbot run --config configs/pipeline/default.yaml --set detector.conf=0.25 --dr
 
 ## 5. Output Contract (`results.jsonl`)
 
-The `jsonl` sink writes one JSON object per frame (`schema: 1`):
+The `jsonl` sink writes one JSON object per frame (`schema: 1` at `level: L1`, unchanged from v1; `schema: 2` at `level: L2 | L3 | L4`, adding `level`, `timings_ms`, species, RLE mask, disease labels, and BRACOL `0–4` severity fields — see [PIPELINE_V2.md](PIPELINE_V2.md)):
 
 ```json
 {
@@ -137,4 +151,48 @@ The `jsonl` sink writes one JSON object per frame (`schema: 1`):
   "latency_ms": 1.23,
   "backend": "dummy"
 }
+```
+
+---
+
+## 6. Progress Bar, Stage Logs, and Per-Run Problem Summary
+
+`leafbot run` streams frames incrementally (constant RAM even on long videos) and writes live progress and structured stage logs to `stderr` without altering `results.jsonl` or `overlay.mp4`.
+
+### 6.1 CLI Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--progress / --no-progress` | `--progress` | Show a single-line ASCII progress bar on a TTY (`\r`, <= 4 redraws/sec) or plain newline lines every ~5 s when `stderr` is piped/redirected. Uses `CAP_PROP_FRAME_COUNT` (capped by `--max-frames`) for videos, file/row counts for `folder`/`replay`, and a live frame counter when total is unknown (`camera`, `image`, or stream). At L2+, displays live `coffee`/`unc`/`other` counts. |
+| `--log-level {DEBUG,INFO,WARNING,ERROR}` | `INFO` | Console stage log level (`leafbot` logger). Logs config load, each model load (`stage`, `plugin`, weight path, load ms), source metadata, run start, periodic ~10 s stage timing summaries, run finish, and output paths. |
+| `-q`, `--quiet` | off | Suppress console stage logs below `ERROR`. |
+
+### 6.2 Per-Run Files (`run.log` and `run_summary.json`)
+
+Every `leafbot run` (outside `--dry-run`) writes two diagnostic files into `--out` (or the sink/default output directory `runs/latest`):
+
+- **`<out>/run.log`**: full `DEBUG`-level log of the entire run (including tracebacks on failure).
+- **`<out>/run_summary.json`**: structured JSON summary containing `status` (`ok`, `failed`, or `interrupted`), timestamps, wall seconds, command line, config path/hash, git commit (if available), package versions (`python`, `leafbot`, `opencv`, `onnxruntime`, `openvino`), source metadata, frames processed/dropped, per-stage `mean`/`p95` ms, leaf/species/disease/severity-unavailable counts, output paths, and a `problems` list (`{level, code, message, count}`).
+
+Problem codes recorded automatically:
+
+| Code | Level | Trigger |
+|---|---|---|
+| `SOURCE_OPEN_FAILED` | `ERROR` | Missing or unreadable video/folder/image/replay/camera source |
+| `MODEL_LOAD_FAILED` | `ERROR` | Missing or invalid detector, calibrator, classifier, segmenter, or health weights |
+| `FRAME_READ_FAILED` | `WARNING`/`ERROR` | Source failed to decode/read frame(s) before expected EOF |
+| `FRAME_COUNT_MISMATCH` | `WARNING` | Sync-mode run completed with `frames_processed != expected_frames` |
+| `NO_DETECTIONS_IN_RUN` | `WARNING` | Run completed with 0 detections across all processed frames |
+| `DROPPED_FRAMES` | `WARNING` | Stale frames dropped (`dropped_frames > 0`, e.g. in `realtime` mode) |
+| `LOW_FPS` | `WARNING` | Unpaced run (>= 5 frames) averaged below `5.0 FPS` (`LOW_FPS_THRESHOLD`) |
+| `EXCEPTION` | `ERROR` | Unhandled exception (includes `exception_type` and full `traceback`) |
+
+### 6.3 Inspecting Runs (`leafbot runs check` / `leafbot runs list`)
+
+```bash
+# Print a readable verdict, timings, problems, and tail of run.log (exits non-zero if status != ok)
+leafbot runs check runs/out_l4
+
+# List recent runs under runs/ (or any directory) with status, frames, FPS, and problem count
+leafbot runs list runs
 ```

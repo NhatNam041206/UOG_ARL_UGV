@@ -79,6 +79,7 @@ class CameraSource:
     def __init__(self, cfg: CameraSourceConfig) -> None:
         self.cfg = resolve_camera_config(cfg)
         self._cap: cv2.VideoCapture | None = None
+        self.read_failures: int = 0
 
     def __iter__(self) -> Iterator[Frame]:
         cap = cv2.VideoCapture(self.cfg.device)
@@ -92,6 +93,7 @@ class CameraSource:
             cap.set(cv2.CAP_PROP_FPS, float(self.cfg.fps))
 
         self._cap = cap
+        self.read_failures = 0
         frame_id = 0
         try:
             while True:
@@ -99,6 +101,7 @@ class CameraSource:
                     break
                 ok, image = cap.read()
                 if not ok or image is None:
+                    self.read_failures += 1
                     break
                 image = apply_orientation(
                     image,

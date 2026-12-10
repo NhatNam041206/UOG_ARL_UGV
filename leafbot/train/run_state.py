@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -12,7 +14,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from leafbot.core.config import StrictConfig
-from leafbot.storage import atomic_write_json
+from leafbot.storage import atomic_write_json, read_json_tolerant
+
+logger = logging.getLogger(__name__)
 
 RunStatus = Literal["pending", "running", "interrupted", "done", "failed"]
 
@@ -100,6 +104,7 @@ class RunState(BaseModel):
     heartbeat_utc: str | None = None
     updated_utc: str = Field(default_factory=lambda: _utc_now().isoformat())
     error: str | None = None
+    stop_reason: str | None = None
 
 
 class RunStateStore:
@@ -127,8 +132,32 @@ class RunStateStore:
                     epoch=0,
                     total_epochs=self.total_epochs,
                 )
-            data = json.loads(self.status_path.read_text(encoding="utf-8"))
-            state = RunState.model_validate(data)
+            data = read_json_tolerant(self.status_path)
+            if data is None:
+                logger.warning(
+                    "Partial or unreadable status.json at %s; treating as pending.",
+                    self.status_path,
+                )
+                return RunState(
+                    run_id=self.run_id,
+                    status="pending",
+                    epoch=0,
+                    total_epochs=self.total_epochs,
+                )
+            try:
+                state = RunState.model_validate(data)
+            except Exception as exc:
+                logger.warning(
+                    "Invalid status.json payload at %s (%s); treating as pending.",
+                    self.status_path,
+                    exc,
+                )
+                return RunState(
+                    run_id=self.run_id,
+                    status="pending",
+                    epoch=0,
+                    total_epochs=self.total_epochs,
+                )
 
         if state.status == "running":
             ref_time = now if now is not None else _utc_now()
@@ -151,6 +180,7 @@ class RunStateStore:
         best_val_map50: float | None = None,
         minutes_per_epoch: float | None = None,
         error: str | None = None,
+        stop_reason: str | None = None,
         now: datetime | None = None,
     ) -> RunState:
         """Validate and persist a status transition with an updated heartbeat timestamp."""
@@ -177,6 +207,7 @@ class RunStateStore:
                 "heartbeat_utc": ts if new_status == "running" else current.heartbeat_utc,
                 "updated_utc": ts,
                 "error": error if new_status == "failed" else None,
+                "stop_reason": stop_reason if new_status == "interrupted" else None,
             }
         )
         self.write(updated)
@@ -199,9 +230,11 @@ class HeartbeatThread:
         state_store: RunStateStore,
         *,
         interval_s: float = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
+        on_heartbeat: Callable[[], None] | None = None,
     ) -> None:
         self.state_store = state_store
         self.interval_s = float(interval_s)
+        self.on_heartbeat = on_heartbeat
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -221,6 +254,11 @@ class HeartbeatThread:
                 self.state_store.touch_heartbeat()
             except Exception:
                 pass
+            if self.on_heartbeat is not None:
+                try:
+                    self.on_heartbeat()
+                except Exception:
+                    pass
 
     def stop(self) -> None:
         """Stop the heartbeat thread and join cleanly."""

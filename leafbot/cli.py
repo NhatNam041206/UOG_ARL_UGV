@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import logging
+import sys
+import time
+import traceback
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -14,6 +18,15 @@ from leafbot.core.config import (
     load_yaml,
 )
 from leafbot.core.pipeline import Pipeline
+from leafbot.core.run_logging import (
+    PERIODIC_LOG_INTERVAL_S,
+    RunLogContext,
+    RunMetricsTracker,
+    RunProgress,
+    probe_source_info,
+    relative_path_label,
+    write_run_summary,
+)
 from leafbot.testing.smoke import run_smoke
 
 app = typer.Typer(
@@ -41,6 +54,29 @@ def parse_source_spec(spec: str) -> dict[str, Any]:
         device: int | str = int(raw_arg) if raw_arg.isdigit() else raw_arg
         return {"type": "camera", "device": device}
     return {"type": src_type, "path": raw_arg}
+
+
+def _resolve_run_out_dir(out: Path | None, cfg: PipelineConfig) -> Path:
+    """Resolve the directory for `run.log` and `run_summary.json`."""
+    if out is not None:
+        return out
+    for sink in cfg.sinks:
+        raw_path = getattr(sink, "path", None)
+        if raw_path:
+            p = Path(str(raw_path))
+            return p.parent if p.suffix.lower() in {".jsonl", ".mp4", ".avi"} else p
+    return Path("runs/latest")
+
+
+def _collect_sink_outputs(pipeline: Pipeline | None) -> list[str]:
+    if pipeline is None:
+        return []
+    paths: list[str] = []
+    for sink in pipeline.sinks:
+        out_p = getattr(sink, "output_path", None)
+        if out_p is not None:
+            paths.append(relative_path_label(out_p) or str(out_p))
+    return paths
 
 
 @app.command()
@@ -80,6 +116,18 @@ def run(
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help="Validate config and print its hash without running."),
+    ] = False,
+    progress: Annotated[
+        bool,
+        typer.Option("--progress/--no-progress", help="Show progress bar/counter on stderr."),
+    ] = True,
+    log_level: Annotated[
+        Literal["DEBUG", "INFO", "WARNING", "ERROR"],
+        typer.Option("--log-level", help="Console stage log level."),
+    ] = "INFO",
+    quiet: Annotated[
+        bool,
+        typer.Option("--quiet", "-q", help="Suppress console stage logs below ERROR."),
     ] = False,
     set_overrides: Annotated[
         list[str] | None,
@@ -122,20 +170,170 @@ def run(
         typer.echo(f"Config error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
 
-    typer.echo(f"Resolved config hash: {config_hash(resolved)}")
+    cfg_hash = config_hash(resolved)
+    typer.echo(f"Resolved config hash: {cfg_hash}")
     if dry_run:
         return
 
-    try:
-        pipeline = Pipeline(resolved)
-        results = pipeline.run(max_frames=max_frames)
-    except Exception as exc:
-        typer.echo(f"Pipeline error: {exc}", err=True)
-        raise typer.Exit(code=1) from exc
+    run_out_dir = _resolve_run_out_dir(out, resolved)
+    log_path = run_out_dir / "run.log"
+    summary_path = run_out_dir / "run_summary.json"
+    console_lvl = logging.ERROR if quiet else getattr(logging, log_level.upper(), logging.INFO)
+
+    bar = RunProgress(total=None, enabled=progress, level=resolved.level, stream=sys.stderr)
+    tracker = RunMetricsTracker(
+        command_line=list(sys.argv),
+        config_path=relative_path_label(config) if config is not None else None,
+        config_hash_val=cfg_hash,
+        level=resolved.level,
+        mode=resolved.mode,
+    )
+    tracker.outputs = {
+        "out_dir": relative_path_label(run_out_dir) or str(run_out_dir),
+        "run_log": relative_path_label(log_path) or str(log_path),
+        "run_summary": relative_path_label(summary_path) or str(summary_path),
+        "sinks": [],
+    }
+
+    pipeline: Pipeline | None = None
+    phase = "load"
+    status = "ok"
+    exit_code = 0
+    err_msg: str | None = None
+
+    with RunLogContext(console_level=console_lvl, log_file=log_path, progress=bar):
+        logger = logging.getLogger("leafbot.cli")
+        sink_names = ",".join(s.type for s in resolved.sinks) or "none"
+        stage_desc = (
+            f"source={resolved.source.type} preprocess={resolved.preprocess.method} "
+            f"roi={resolved.roi.type} detector={resolved.detector.type} "
+            f"tracker={resolved.tracker.type if resolved.tracker.enabled else 'off'} "
+            f"guard={resolved.guard.type if resolved.guard.enabled else 'off'}"
+        )
+        if resolved.level != "L1":
+            stage_desc += (
+                f" classifier={resolved.classifier.type} "
+                f"segmenter={resolved.segmenter.type} health={resolved.health.type}"
+            )
+        logger.info(
+            "Config loaded: path=%s hash=%s level=%s mode=%s stages=[%s] sinks=[%s]",
+            tracker.config_path or "<defaults>",
+            cfg_hash[:12],
+            resolved.level,
+            resolved.mode,
+            stage_desc,
+            sink_names,
+        )
+
+        try:
+            pipeline = Pipeline(resolved)
+            tracker.stages_info = dict(pipeline.stage_load_info)
+            tracker.outputs["sinks"] = _collect_sink_outputs(pipeline)
+
+            src_info = probe_source_info(pipeline.source, max_frames=max_frames)
+            tracker.source_info = src_info
+            expected = src_info.get("expected_frames")
+            bar.total = expected if (isinstance(expected, int) and expected > 0) else None
+            bar.start_time = time.monotonic()
+
+            src_target = (
+                relative_path_label(src_info.get("path"))
+                if src_info.get("path") is not None
+                else src_info.get("device")
+            )
+            res_str = (
+                f"{src_info.get('width')}x{src_info.get('height')}"
+                if src_info.get("width") and src_info.get("height")
+                else "unknown"
+            )
+            logger.info(
+                "Source opened: type=%s target=%s resolution=%s fps=%s frame_count=%s",
+                src_info.get("type"),
+                src_target,
+                res_str,
+                src_info.get("fps") if src_info.get("fps") is not None else "unknown",
+                src_info.get("frame_count")
+                if src_info.get("frame_count") is not None
+                else "unknown",
+            )
+            logger.info(
+                "Run started: mode=%s max_frames=%s expected_frames=%s",
+                resolved.mode,
+                max_frames if max_frames is not None else "unlimited",
+                expected if expected is not None else "unknown",
+            )
+
+            phase = "run"
+            last_periodic_t = time.monotonic()
+            for result in pipeline.iter_results(max_frames=max_frames):
+                tracker.record_frame(result)
+                bar.update(result)
+                now = time.monotonic()
+                if (now - last_periodic_t) >= PERIODIC_LOG_INTERVAL_S:
+                    elapsed = max(1e-6, now - tracker.start_mono)
+                    fps_now = tracker.frames_processed / elapsed
+                    means = tracker.mean_timings_ms()
+                    means_str = " ".join(f"{k}={v:.1f}ms" for k, v in means.items())
+                    logger.info(
+                        "Periodic summary: frames=%d fps=%.1f dropped=%d stages=[%s]",
+                        tracker.frames_processed,
+                        fps_now,
+                        pipeline.dropped_frames,
+                        means_str,
+                    )
+                    last_periodic_t = now
+        except KeyboardInterrupt:
+            status = "interrupted"
+            exit_code = 130
+            if pipeline is not None:
+                pipeline.stop()
+                pipeline.close()
+            logger.warning("Run interrupted by user (KeyboardInterrupt).")
+        except Exception as exc:
+            status = "failed"
+            exit_code = 1
+            err_msg = str(exc)
+            tracker.record_exception(exc, phase=phase)
+            logger.error("Run failed during %s: %s", phase, exc)
+            logger.debug("Exception traceback:\n%s", traceback.format_exc())
+        finally:
+            bar.finish()
+            dropped = pipeline.dropped_frames if pipeline is not None else 0
+            read_fails = (
+                int(getattr(pipeline.source, "read_failures", 0)) if pipeline is not None else 0
+            )
+            summary = tracker.finalize_summary(
+                status=status,
+                dropped_frames=dropped,
+                frame_read_failures=read_fails,
+            )
+            write_run_summary(summary_path, summary)
+            logger.info(
+                "Run finished: status=%s frames=%d dropped=%d wall=%.2fs fps=%.1f problems=%d",
+                status,
+                summary["frames_processed"],
+                summary["dropped_frames"],
+                summary["wall_seconds"],
+                summary["avg_fps"],
+                len(summary["problems"]),
+            )
+            all_outs = [
+                *tracker.outputs.get("sinks", []),
+                tracker.outputs["run_log"],
+                tracker.outputs["run_summary"],
+            ]
+            logger.info("Output files: %s", ", ".join(all_outs))
+
+    if status == "failed":
+        typer.echo(f"Pipeline error: {err_msg}", err=True)
+        raise typer.Exit(code=exit_code)
+    if status == "interrupted":
+        typer.echo("Run interrupted.", err=True)
+        raise typer.Exit(code=exit_code)
 
     typer.echo(
-        f"Processed {len(results)} frame(s) "
-        f"(mode={resolved.mode}, dropped={pipeline.dropped_frames}, "
+        f"Processed {tracker.frames_processed} frame(s) "
+        f"(mode={resolved.mode}, dropped={dropped}, "
         f"detector={resolved.detector.type})."
     )
 
@@ -427,6 +625,10 @@ app.add_typer(export_app, name="export")
 from leafbot.runtime.cli import runtime_app  # noqa: E402
 
 app.add_typer(runtime_app, name="runtime")
+
+from leafbot.runs_cli import runs_app  # noqa: E402
+
+app.add_typer(runs_app, name="runs")
 
 
 @app.command()

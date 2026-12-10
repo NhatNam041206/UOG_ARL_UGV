@@ -60,3 +60,74 @@ Edge deployment details (ONNX export, TensorRT, the real-time runner, MQTT) are 
 - **`No eligible trained models in registry/models.yaml`:** the registry has no entry with `status: done` and non-empty validation metrics. Run `leafbot models list --only-done`, and sync again with `leafbot models sync`.
 - **`No registered models found in ...`** from `leafbot models list`: the registry file does not exist yet under the artifact root. This is expected on a fresh clone.
 - **Bench refuses on Colab:** `leafbot eval bench` refuses on Google Colab unless `--allow-cloud` is given. Latency is measured on the laptop only.
+
+## `leafbot` is not recognized (Windows / PowerShell)
+
+- **Message:** `leafbot : The term 'leafbot' is not recognized as the name of a cmdlet, function, script file, or operable program.`
+- **Cause:** the Python virtual environment (`.venv`) was not activated in the current PowerShell window (or PowerShell execution policy blocked `Activate.ps1`).
+- **Fix:** activate the venv (`.\.venv\Scripts\Activate.ps1`) or invoke the CLI directly through the venv interpreter without activating:
+  ```powershell
+  .\.venv\Scripts\python.exe -m leafbot.cli run -c configs/pipeline/webcam_openvino_l4.yaml --source video:clip.mp4 --mode sync --out runs/out_l4
+  ```
+- **Status:** **Observed** on Windows device testing (2026-12-10).
+
+## `ONNX weights file not found at 'i2\model.onnx'`
+
+- **Message:** `FileNotFoundError: ONNX weights file not found at 'i2\model.onnx'. Set LEAFBOT_V2_MODELS_DIR or run python scripts/install_v2_models.py.`
+- **Cause:** the trained v2 ONNX models (`i2`, `i3`, `i4`) are not stored in git and have not been installed into `../weights_ext/v2_models` (or `$LEAFBOT_V2_MODELS_DIR`).
+- **Fix:** unzip `leafbot_v2_models.zip` and install with `--src` pointing to the unzipped `v2_models` folder:
+  ```powershell
+  Expand-Archive .\leafbot_v2_models.zip -DestinationPath .\v2_unzipped
+  .\.venv\Scripts\python.exe scripts/install_v2_models.py --src .\v2_unzipped\v2_models
+  ```
+  If you install to a custom folder instead of `..\weights_ext\v2_models`, set `$env:LEAFBOT_V2_MODELS_DIR = "<folder>"`.
+- **Status:** **Observed** on Windows device testing (2026-12-10).
+
+## Missing `openvino` (`ModuleNotFoundError: No module named 'openvino'`)
+
+- **Message:** `BackendUnavailable` / `No module named 'openvino'` when loading `webcam_openvino*.yaml`.
+- **Cause:** `leafbot` was installed without the `[web]` or `[openvino]` extra.
+- **Fix:** install the extra (declared in `pyproject.toml`):
+  ```powershell
+  .\.venv\Scripts\python.exe -m pip install -e ".[web]" -c constraints.txt
+  # or minimal OpenVINO only:
+  .\.venv\Scripts\python.exe -m pip install -e ".[openvino]"
+  ```
+- **Status:** **Observed** on Windows device testing (2026-12-10; resolved by declaring `openvino>=2024.0` in `pyproject.toml`).
+
+## PowerShell splitting a pasted multi-line command
+
+- **Symptom:** pasting a bash `\`-continued command into PowerShell executes line 1 immediately and fails on `--source` / `--out` on the next line (`Unexpected token '--source'`).
+- **Cause:** PowerShell uses backtick (`` ` ``) — not backslash (`\`) — for line continuation.
+- **Fix:** paste the command on **one single line**, or replace trailing `\` with `` ` `` (with no trailing spaces after the backtick).
+- **Status:** **Observed** on Windows device testing (2026-12-10).
+
+## Unzipping archives in PowerShell (`Expand-Archive`)
+
+- **Symptom:** `unzip` is not found in Windows PowerShell.
+- **Fix:** use PowerShell's built-in `Expand-Archive`:
+  ```powershell
+  Expand-Archive -Path .\leafbot_v2_models.zip -DestinationPath .\v2_unzipped -Force
+  ```
+- **Status:** **Observed** on Windows device testing (2026-12-10).
+
+## How to inspect a failed or unexpected `leafbot run`
+
+Every run writes `<out>/run.log` (`DEBUG` level) and `<out>/run_summary.json` (even when the run fails or is stopped with `Ctrl+C`).
+
+1. Print the structured verdict and recent error lines:
+   ```powershell
+   leafbot runs check runs/device_video
+   ```
+   *(Exits `0` when `status == ok`, non-zero when `failed` or `interrupted`.)*
+2. List recent runs to compare status, frames, FPS, and problem counts:
+   ```powershell
+   leafbot runs list runs
+   ```
+3. Read the `problems` list in `<out>/run_summary.json`:
+   - `MODEL_LOAD_FAILED` -> check the weight path (`LEAFBOT_V2_MODELS_DIR` or `models/`), see `ONNX weights file not found` above.
+   - `SOURCE_OPEN_FAILED` -> check the `--source video:<path>` file path or camera device index.
+   - `FRAME_READ_FAILED` / `FRAME_COUNT_MISMATCH` -> input clip may be truncated or use an unsupported codec; re-encode to H.264/MP4 if needed.
+   - `NO_DETECTIONS_IN_RUN` -> check lighting, `--set detector.conf=...`, or camera focus.
+   - `LOW_FPS` (< 5.0 FPS) / `DROPPED_FRAMES` -> close heavy apps, use `--mode sync` for offline videos, or lower pipeline level (`webcam_openvino_l2.yaml`).
+   - `EXCEPTION` -> check `<out>/run.log` or the `traceback` field in `run_summary.json`.

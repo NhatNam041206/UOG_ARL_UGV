@@ -6,10 +6,11 @@ import hashlib
 import importlib.util
 import json
 import os
+import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 COLAB_DEFAULT_ARTIFACT_ROOT = Path("/content/drive/MyDrive/leafbot")
 
@@ -65,20 +66,39 @@ def atomic_write_bytes(
     *,
     chunk_size: int = 1024 * 1024,
     on_chunk: Callable[[int], None] | None = None,
+    verify_size: bool = True,
 ) -> Path:
-    """Atomically write bytes to `dest` via a sibling temp file, fsync, and `os.replace`."""
+    """Atomically write bytes to `dest` via sibling temp file, fsync, size check, and rename."""
     dest_path = Path(dest)
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = _make_temp_path(dest_path)
+    expected_size = len(data)
     try:
         with tmp_path.open("wb") as fh:
-            for idx, offset in enumerate(range(0, len(data), chunk_size)):
+            for idx, offset in enumerate(range(0, expected_size, chunk_size)):
                 fh.write(data[offset : offset + chunk_size])
                 if on_chunk is not None:
                     on_chunk(idx)
             fh.flush()
-            os.fsync(fh.fileno())
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        if verify_size:
+            actual_tmp = tmp_path.stat().st_size
+            if actual_tmp != expected_size:
+                raise OSError(
+                    f"Atomic write size mismatch before rename for {dest_path}: "
+                    f"expected {expected_size} bytes, got {actual_tmp}"
+                )
         os.replace(tmp_path, dest_path)
+        if verify_size:
+            actual_dest = dest_path.stat().st_size
+            if actual_dest != expected_size:
+                raise OSError(
+                    f"Atomic write size mismatch after rename for {dest_path}: "
+                    f"expected {expected_size} bytes, got {actual_dest}"
+                )
     except BaseException:
         if tmp_path.exists():
             try:
@@ -99,20 +119,48 @@ def atomic_write_json(dest: str | Path, payload: Any) -> Path:
     return atomic_write_text(dest, json.dumps(payload, indent=2, ensure_ascii=True) + "\n")
 
 
+def read_json_tolerant(
+    path: str | Path,
+    *,
+    retries: int = 3,
+    retry_delay_s: float = 0.02,
+) -> dict[str, Any] | None:
+    """Read a JSON object while tolerating transient Drive sync locks or partial/truncated files."""
+    file_path = Path(path)
+    attempts = max(1, int(retries))
+    for attempt in range(attempts):
+        if not file_path.is_file():
+            return None
+        try:
+            raw_text = file_path.read_text(encoding="utf-8")
+            if not raw_text.strip():
+                raise ValueError("empty JSON file")
+            parsed = json.loads(raw_text)
+        except (OSError, ValueError):
+            if attempt + 1 < attempts and retry_delay_s > 0:
+                time.sleep(retry_delay_s)
+                continue
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return None
+
+
 def atomic_copy(
     src: str | Path,
     dest: str | Path,
     *,
     chunk_size: int = 1024 * 1024,
     on_chunk: Callable[[int], None] | None = None,
+    verify_size: bool = True,
 ) -> Path:
-    """Atomically copy `src` to `dest` via a temp file + fsync + rename.
+    """Atomically copy `src` to `dest` via a temp file + fsync + size verification + rename.
 
     If interrupted mid-write, cleans up the temp file and never leaves a partial `dest`.
     """
     src_path = Path(src)
     if not src_path.is_file():
         raise FileNotFoundError(f"Source file not found for atomic copy: {src_path}")
+    expected_size = src_path.stat().st_size
     dest_path = Path(dest)
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = _make_temp_path(dest_path)
@@ -128,8 +176,25 @@ def atomic_copy(
                     on_chunk(chunk_idx)
                 chunk_idx += 1
             out_fh.flush()
-            os.fsync(out_fh.fileno())
+            try:
+                os.fsync(out_fh.fileno())
+            except OSError:
+                pass
+        if verify_size:
+            actual_tmp = tmp_path.stat().st_size
+            if actual_tmp != expected_size:
+                raise OSError(
+                    f"Atomic copy size mismatch before rename for {dest_path}: "
+                    f"expected {expected_size} bytes, got {actual_tmp}"
+                )
         os.replace(tmp_path, dest_path)
+        if verify_size:
+            actual_dest = dest_path.stat().st_size
+            if actual_dest != expected_size:
+                raise OSError(
+                    f"Atomic copy size mismatch after rename for {dest_path}: "
+                    f"expected {expected_size} bytes, got {actual_dest}"
+                )
     except BaseException:
         if tmp_path.exists():
             try:
@@ -173,6 +238,18 @@ class ArtifactStore:
     def reports_dir(self) -> Path:
         """Return `reports/` under `ARTIFACT_ROOT`."""
         return self.root / "reports"
+
+    def jobs_dir(self, state: Literal["pending", "running", "done", "failed"] = "pending") -> Path:
+        """Return `jobs/<state>/` under `ARTIFACT_ROOT`."""
+        return self.root / "jobs" / state
+
+    def control_dir(self) -> Path:
+        """Return `control/` under `ARTIFACT_ROOT`."""
+        return self.root / "control"
+
+    def runner_status_path(self) -> Path:
+        """Return `status/runner.json` under `ARTIFACT_ROOT`."""
+        return self.root / "status" / "runner.json"
 
     def verify_sha256sums(self, directory: str | Path) -> list[str]:
         """Verify all files listed in `<directory>/SHA256SUMS`; return verified relative paths."""

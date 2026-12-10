@@ -40,6 +40,8 @@ class VideoSource:
         self.cfg = cfg
         self._cap: cv2.VideoCapture | None = None
         self.fps: float = 0.0
+        self.frame_count: int = 0
+        self.read_failures: int = 0
 
     def __iter__(self) -> Iterator[Frame]:
         if not self.cfg.path:
@@ -56,6 +58,8 @@ class VideoSource:
         self._cap = cap
         raw_fps = float(cap.get(cv2.CAP_PROP_FPS))
         self.fps = raw_fps if raw_fps > 0.0 else 30.0
+        self.frame_count = int(round(float(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0)))
+        self.read_failures = 0
 
         pacer = FramePacer(self.cfg.pace_speed) if self.cfg.pace else None
         frame_id = 0
@@ -65,6 +69,8 @@ class VideoSource:
                     break
                 ok, image = cap.read()
                 if not ok or image is None:
+                    if self.frame_count > 0 and frame_id < self.frame_count:
+                        self.read_failures += 1
                     break
                 if self.cfg.width is not None and self.cfg.height is not None:
                     image = cv2.resize(image, (self.cfg.width, self.cfg.height))

@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -41,13 +42,21 @@ def sha256_file(path: Path) -> str:
 
 def _resolve_stage_src(src_root: Path, stage: str, run_id: str) -> Path:
     """Support both training layout `<root>/<stage>/<run_id>/` and Drive pull `<root>/<stage>/`."""
+    if not src_root.is_dir():
+        raise FileNotFoundError(
+            f"Source folder not found: '{src_root}'. "
+            "Pass --src <unzipped>/v2_models pointing to the folder containing i2/, i3/, i4/."
+        )
     nested = src_root / stage / run_id
     if (nested / "model.onnx").is_file():
         return nested
     flat = src_root / stage
     if (flat / "model.onnx").is_file():
         return flat
-    raise FileNotFoundError(f"Could not find '{stage}/model.onnx' under '{nested}' or '{flat}'.")
+    raise FileNotFoundError(
+        f"Missing '{stage}/model.onnx' under '{src_root}'. "
+        "Pass --src <unzipped>/v2_models pointing to the unzipped v2_models folder."
+    )
 
 
 def install_v2_models(
@@ -123,7 +132,7 @@ def install_v2_models(
     return manifest
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Install trained I2/I3/I4 ONNX models into LEAFBOT_V2_MODELS_DIR."
     )
@@ -143,16 +152,21 @@ def main() -> None:
     parser.add_argument("--i3-run", default=DEFAULT_RUN_MAP["i3"])
     parser.add_argument("--i4-run", default=DEFAULT_RUN_MAP["i4"])
     parser.add_argument("--allow-repo-models", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    manifest = install_v2_models(
-        args.src,
-        args.dest,
-        run_map={"i2": args.i2_run, "i3": args.i3_run, "i4": args.i4_run},
-        allow_repo_models=args.allow_repo_models,
-    )
+    try:
+        manifest = install_v2_models(
+            args.src,
+            args.dest,
+            run_map={"i2": args.i2_run, "i3": args.i3_run, "i4": args.i4_run},
+            allow_repo_models=args.allow_repo_models,
+        )
+    except (FileNotFoundError, ValueError, RuntimeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(manifest, indent=2))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

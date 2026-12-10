@@ -11,8 +11,8 @@ Use the same Python 3.11 64-bit virtual environment from `docs/WEBCAM_TEST_WINDO
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[web]" -c constraints.txt
-.\.venv\Scripts\python.exe -m pip install openvino==2026.5.0 onnxruntime matplotlib pycocotools -c constraints.txt
 ```
+*(The `[web]` extra includes `onnxruntime` and `openvino>=2024.0` for the bundled OpenVINO INT8 detector.)*
 
 ---
 

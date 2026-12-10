@@ -6,12 +6,17 @@ Leaf detection, evaluation, resumable GPU training (WSL2 and Google Colab), edge
 
 ## What Is Implemented
 
-- **Core & Pipeline (`P0`–`P1`):** Unified `Pipeline` (`leafbot/core/pipeline.py`) shared by the CLI, evaluation harness, and web app; strict Pydantic config validation (`extra="forbid"`); named plugin registries (`SOURCES`, `PREPROCESSORS`, `ROIS`, `DETECTORS`, `TRACKERS`, `SINKS`).
-- **Data Tooling (`P2`, `P2b`, `realdata`, `moredata`, `rmsoy`):** Dataset cards (`datasets/*.yaml`), resumable downloaders with verified-URL checks, format converters (`voc`, `labelbox`, `via`, `coco`, `png_masks`) with EXIF label-frame resolution and Windows filename safety, frame sampling, pHash deduplication, leakage-checked group splits, pre-labeling (CVAT / Label Studio), and scale-aware export (YOLO / RF-DETR / MMDet).
-- **Evaluation Harness (`P3`):** Single-implementation `pycocotools` COCO evaluator (`leafbot eval detect`), classical `classical_exg` baselines (`C0`), slice metrics, negative FP/image checks, laptop latency benchmarking (`leafbot eval bench`), tracking stability (`leafbot eval video`), leaderboard generation (`leafbot eval compare`), and failure galleries.
-- **Training & Local WSL2 GPU (`P4`, `colab`, `wslgpu`, `tracker`):** Resumable training queues (`leafbot train queue`, `leafbot train local`, `scripts/run_local.py`) with atomic checkpoint sync, background heartbeat, upload-bundle Colab notebook (`notebooks/leafbot_colab_train_eda.ipynb`), model registry (`registry/models.yaml`), and a continuous progress tracker (`scripts/track_training.py`) with offline HTML/SVG curves and optional `herdr` alerts.
-- **Perception Plugins & Confidence (`P5`, `P6`, `P6b`):** Preprocessing (`none`, `clahe_lab`, `grayworld`, `auto_gamma`, `msrcr`, `bilateral`, `exg_mask`, `compose`), ROI (`full`, `static`, `vegetation`, `tiling`), training flip configs (`F0`–`F3`), TTA (`tta`), trackers (`none`, `iou`, `bytetrack` with EMA + k-of-n stability), temperature/isotonic calibration, frame/leaf rejection, and top-K crop extraction for T2.
-- **Edge Runtime & Offline Web App (`P7`, `P8`, `demo`):** ONNX export with raw + 20-image box parity checks, TensorRT 10 backend with CUDA/CPU ONNX Runtime fallback chain, paced real-time runner (`leafbot runtime bench`), non-blocking MQTT sink (`leafbot/vision/leaves`), and an offline FastAPI web UI (`leafbot web`) with CPU-only ONNX pinning (`LEAFBOT_WEB_CPU_ONLY=1`) so live demos never collide with active GPU training.
+- **Core & Pipeline (`P0`–`P1`, `v2`):** Unified `Pipeline` (`leafbot/core/pipeline.py`) shared by the CLI, evaluation harness, and web app; strict Pydantic config validation (`extra="forbid"`); named plugin registries (`SOURCES`, `PREPROCESSORS`, `ROIS`, `DETECTORS`, `TRACKERS`, `GUARDS`, `CLASSIFIERS`, `SEGMENTERS`, `HEALTH`, `SINKS`). Supports depth levels **`L1`** (detect+track, byte-identical `schema: 1`) through **`L4`** (`schema: 2`, synchronous per-track heavy-stage cache, orphan-stage guards) — see [docs/PIPELINE_V2.md](docs/PIPELINE_V2.md).
+- **Pipeline v2 Models (`i1-fast-detect`, `train-data`, `l3-seg-demo`, `l3-sam`, `l2-l4-models`):**
+  - **L1 Fast CPU Detect:** OpenVINO INT8 YOLO26n 512 (`51.75 FPS` sustained 60 s L1 pipeline on CPU; val-only `mAP@0.5 = 0.8274`) + preprocess presets (`none/light/full/auto/custom`) + optional training-free `LeafnessGuard` and Guard v2 stages (default off).
+  - **L2 Species (`onnx_species`):** Trained MobileNetV4-Conv-S (`224 px`, threshold `0.818`, OOD-ish uncertain band `[0.5, 0.818)`), plus `passthrough_coffee` (`DEMO`) fallback.
+  - **L3 Leaf Mask (`onnx_unet_box`, `classical_grabcut`, `sam_box`):** Trained U-Net ResNet18 box-prompted segmenter (`256 px`, 4 ch, `0.9554` test mIoU vs GrabCut `0.6275`), training-free GrabCut fallback, and optional local-weight SAM (`mobile_sam.pt` / `sam2.1_t.pt`, `< 15 FPS` on CPU).
+  - **L4 Disease (`onnx_disease`):** Trained ConvNeXt-Atto 6-class multi-label coffee disease classifier (`healthy`, `rust`, `leaf_miner`, `cercospora`, `phoma`, `red_spider_mite`); BRACOL native severity scale `0–4` (`n/a` live until a lesion pixel segmenter is trained).
+- **Data Tooling & Drive Store (`P2`–`P2b`, `train-data`, `drive-store`):** Raw dataset cards (`datasets/*.yaml`), derived v2 training cards (`datasets/derived/*.yaml`), resumable downloaders, EXIF-aware converters, D4 pHash deduplication, leakage-verified group splits with `TEST_LOCK.json`, and chunked SHA-256 Google Drive offload (`scripts/drive_store.py`).
+- **Evaluation Harness (`P3`):** Single-implementation `pycocotools` COCO evaluator (`leafbot eval detect`), classical `classical_exg` baselines (`C0`), slice metrics, negative FP/image checks, latency benchmarking (`leafbot eval bench`), tracking stability (`leafbot eval video`), leaderboard generation (`leafbot eval compare`), and failure galleries.
+- **Training & Local WSL2 GPU (`P4`, `colab`, `colab-pack`, `wslgpu`, `tracker`):** Resumable training queues (`leafbot train queue`, `leafbot train local`, `scripts/run_local.py`), Colab notebook (`notebooks/leafbot_colab_train_eda.ipynb`) & Colab-via-Drive pack (`docs/COLAB_DRIVE.md`), v2 derived-set trainers (`scripts/v2_train_i{2,3,4}.py`), model registry (`registry/models.yaml`), and continuous progress tracker (`scripts/track_training.py`).
+- **Perception Plugins & Confidence (`P5`–`P6b`, `guard`, `guard2`):** Preprocessing (`none`, `clahe_lab`, `grayworld`, `auto_gamma`, `msrcr`, `bilateral`, `exg_mask`, `preset`, `compose`), ROI (`full`, `static`, `vegetation`, `tiling`), trackers (`none`, `iou`, `bytetrack`), temperature/isotonic calibration, rejection, `LeafnessGuard`, and top-K crops.
+- **Edge Runtime, Offline Web App & Web Lab (`P7`, `P8`, `demo`, `webui-lab`, `lab-*`):** ONNX/OpenVINO/TensorRT runtime backends, non-blocking MQTT sink, classic offline web UI (`/live`, `/image`, `/video`, `/compare`, `/leaderboard`, `/models`), and the interactive **Web Lab** (`/lab`) with Pydantic-generated module forms, L1–L4 level controls, `Hold (H)`, live threshold sliders + score histogram, held-frame snapshots, sequential A/B compare, and clip recording/replay.
 - **Freeze & Final Test (`P9`, `P9b`):** Cryptographic freeze manifest (`leafbot freeze`, `leafbot freeze verify`), boss-approval gate (`freeze.approved`), single-use `final.lock` guard (`leafbot eval final`), synthetic dry-run mode, and clean-clone reproduction guide.
 
 ---
@@ -44,7 +49,7 @@ python -m pip install --upgrade pip
 pip install -e ".[train,web,dev]" -c constraints.txt
 ```
 
-The `-c constraints.txt` flag pins the exact Windows package versions used for reviewed checks (see [docs/REPRODUCE.md](docs/REPRODUCE.md)).
+The `-c constraints.txt` flag pins the exact Windows package versions used for reviewed checks (see [docs/REPRODUCE.md](docs/REPRODUCE.md)). The `[web]` and `[openvino]` extras declare `openvino>=2024.0` for the OpenVINO INT8 detector. For a step-by-step CPU device test (L1–L4), see [device_test/README.md](device_test/README.md) ([Vietnamese](device_test/README.vi.md)).
 
 ### WSL2 Ubuntu 22.04 (Local NVIDIA GPU training & CUDA ONNX Runtime)
 
@@ -57,13 +62,6 @@ python scripts/check_env.py --artifact-root "$ARTIFACT_ROOT"
 ```
 
 `scripts/wsl_setup.sh` installs `torch==2.9.1+cu128`, `torchvision==0.24.1+cu128`, `onnxruntime-gpu==1.26.0`, and `leafbot[train,web,dev]` constrained by `scripts/constraints_linux.txt` with zero `sudo` calls. Full details: [docs/LOCAL_WSL.md](docs/LOCAL_WSL.md).
-
----
-
-## Device Test (full L1–L4 pipeline)
-
-To run detection → coffee/other → leaf mask → disease on another machine after pulling, follow
-[device_test/README.md](device_test/README.md) ([Vietnamese](device_test/README.vi.md)).
 
 ---
 
@@ -139,10 +137,11 @@ This runs the ONNX model on the CPU and writes `results.jsonl` (leaves per image
 
 ## Current Status and Limitations
 
-- **Training in progress:** Local WSL2 GPU sweeps **S1** (nano models) and **S2** (input sizes) are actively running. The first completed 50-epoch model (`yolo11n_n_640_e6f040a326b7`, val-only `mAP@0.5 = 0.8158` on `wsl_v2`) is registered and demoed in the web UI on CPU-only ONNX Runtime while training continues.
-- **Not yet run:** Larger S1 Tier-2 models (`yolo26m`, `rfdetr`, `rtmdet-tiny`, segmentation variants) and **S3–S5** ablations (preprocessing, ROI, flip/TTA sweeps).
-- **Locked test split untouched:** `splits/test.txt` and `coco_test.json` have never been opened. Real **P9.1 freeze**, boss `freeze.approved`, and **P9.2 final test** have **not been executed** (only synthetic dry runs have been verified).
-- **Not verified on target hardware / services:** Real Google Colab GPU/Drive execution (tested offline with `OFF_COLAB=True` only), physical camera capture (`camera:0`), real Mosquitto MQTT broker (`mosquitto_sub`; tested against an in-process broker only), TensorRT FP16 engine execution on a real field device, and robot field runs.
+- **Pipeline v2 (L1–L4) operational on CPU:** L1 OpenVINO INT8 YOLO26n 512 (`51.75 FPS` sustained 60 s L1), L2 `onnx_species` (MobileNetV4-Conv-S), L3 `onnx_unet_box` (U-Net ResNet18), and L4 `onnx_disease` (ConvNeXt-Atto) all run end to end on CPU (`46–62 FPS` scheduled at `every_n_frames=15` on 13 webcam stills; see [docs/PIPELINE_V2.md](docs/PIPELINE_V2.md) and [docs/MODEL_CARDS.md](docs/MODEL_CARDS.md)).
+- **Severity is `n/a` live:** BRACOL native grade (`0–4`) was validated on annotated 3-class BRACOL symptom masks (`severity_masks.csv`). Because no pixel-level lesion segmenter exists yet, runtime L4 on binary leaf masks reports `severity_pct: null` / `severity_grade: null` (`sev=n/a`).
+- **In-domain-only caveats (single seed `42`):** I2 (`0.9986` test acc) triggers the P6 near-perfect tripwire and is **in-domain only** — cross-domain field accuracy on unseen coffee vs non-coffee video is **not measured**. I4 was trained heavily on plain-background lab leaves (BRACOL/CoLeaf) and 128 px patches (JMuBEN), with weak/wide-CI rare classes (`red_spider_mite` 25 test positives, `cercospora` 57 test positives). Five-seed variance has not been run.
+- **L1 detector locked test split untouched:** `wsl_v2` `splits/test.txt` and `coco_test.json` remain locked (val-only metrics reported for L1 detectors). Real **P9.1 freeze** and **P9.2 final test** have not been executed on L1.
+- **Not verified on target hardware / services:** Real Google Colab GPU/Drive execution (tested offline only), real Mosquitto MQTT broker (`mosquitto_sub`; tested against an in-process broker only), TensorRT FP16 engine execution on a field Jetson/edge device, and autonomous robot field runs.
 
 ---
 
@@ -150,12 +149,21 @@ This runs the ONNX model on the CPU and writes `results.jsonl` (leaves per image
 
 | Document | Topic |
 | --- | --- |
+| [CHANGELOG.md](CHANGELOG.md) | Dated summary of all merged phases on `main` |
+| [device_test/README.md](device_test/README.md) ([VI](device_test/README.vi.md)) | End-to-end CPU device test guide for L1–L4 (install, external v2 models, webcam/video/Lab) |
+| [docs/PIPELINE_V2.md](docs/PIPELINE_V2.md) | Pipeline v2 architecture (L1–L4), registries/plugins, heavy schedule, JSONL schema 1 vs 2, CPU latencies |
+| [docs/TRAINING_V2.md](docs/TRAINING_V2.md) | Derived sets (`i2_species`, `i3_leafmask`, `i4_disease`), training/eval commands, results, caveats, Drive store |
+| [docs/MODEL_CARDS.md](docs/MODEL_CARDS.md) | Model cards for YOLO26n 512 INT8 and I2/I3/I4 (inputs, thresholds, data/licences, metrics, SHA-256, limits) |
+| [docs/WEB_LAB.md](docs/WEB_LAB.md) ([VI](docs/WEB_LAB.vi.md)) | Offline Web Lab (`/lab`) guide: L1–L4 controls, Hold, live thresholds, snapshots, clips, A/B compare |
+| [docs/WEBCAM_TEST_WINDOWS.md](docs/WEBCAM_TEST_WINDOWS.md) ([VI](docs/WEBCAM_TEST_WINDOWS.vi.md)) | Fresh Windows CPU webcam test walkthrough (OpenVINO INT8 + LeafnessGuard) |
+| [docs/DRIVE_STORE.md](docs/DRIVE_STORE.md) ([VI](docs/DRIVE_STORE.vi.md)) | Chunked SHA-256 Google Drive offload & restore (`scripts/drive_store.py`) |
 | [docs/SETUP.md](docs/SETUP.md) | Environment setup (Windows/laptop, WSL2 GPU, Google Colab) |
 | [docs/LOCAL_WSL.md](docs/LOCAL_WSL.md) | Local WSL2 Ubuntu 22.04 GPU setup (`scripts/wsl_setup.sh`), `leafbot train local`, ONNX CUDA |
 | [docs/COLAB.md](docs/COLAB.md) | Google Colab upload bundle (`scripts/make_colab_bundle.py`) and one-notebook workflow |
+| [docs/COLAB_DRIVE.md](docs/COLAB_DRIVE.md) | Google Colab training pack with mounted Google Drive |
 | [docs/DATA.md](docs/DATA.md) | Dataset cards, archive layouts, EXIF orientation handling, converters, splits, scale-matching |
 | [docs/LABELING_GUIDE.md](docs/LABELING_GUIDE.md) | Human annotation rules, `manifest.csv` schema, CVAT/Label Studio QA protocol |
-| [docs/RUNNING.md](docs/RUNNING.md) | Running `leafbot run` on images, folders, videos, cameras, and recorded replays |
+| [docs/RUNNING.md](docs/RUNNING.md) | Running `leafbot run` on images, folders, videos, cameras, replays, and L2–L4 configs |
 | [docs/TRAINING.md](docs/TRAINING.md) | Training queues, atomic checkpoint sync, recovery, sweep tiers, and model registry |
 | [docs/TRAINING_TRACKER.md](docs/TRAINING_TRACKER.md) | Continuous progress tracker (`scripts/track_training.py`), offline HTML/SVG curves, `herdr` alerts |
 | [docs/EVALUATION.md](docs/EVALUATION.md) | COCO val evaluation, C0 classical baselines, benchmarks, tracking stability, leaderboards |
@@ -168,7 +176,7 @@ This runs the ONNX model on the CPU and writes `results.jsonl` (leaves per image
 | [docs/FREEZE.md](docs/FREEZE.md) | P9.1 freeze manifest, verification, boss approval, and P9.2 single-use final test |
 | [docs/FIELD_RUN_CHECKLIST.md](docs/FIELD_RUN_CHECKLIST.md) | Pre-flight, recording, replay check, and archiving checklist for field runs (currently blocked) |
 | [docs/REPRODUCE.md](docs/REPRODUCE.md) | Clean-clone reproduction with pinned `constraints.txt` and synthetic final dry run |
-| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Observed errors, blocked paths, and diagnostics |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Observed errors, Windows/PowerShell pitfalls, blocked paths, and diagnostics |
 | [docs/plans/leaf-detection-pipeline-plan.md](docs/plans/leaf-detection-pipeline-plan.md) | Original technical design specification (unchanged) |
 | [docs/plans/agy-implementation-plan.md](docs/plans/agy-implementation-plan.md) | Original phased implementation plan (unchanged) |
 

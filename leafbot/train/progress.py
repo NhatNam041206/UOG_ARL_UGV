@@ -26,6 +26,11 @@ from typing import Any, Literal
 
 import yaml
 
+from leafbot.storage import read_json_tolerant
+from leafbot.train.drive_jobs import (
+    normalize_cross_platform_path,
+    read_control_signal,
+)
 from leafbot.train.queue import _deep_merge
 from leafbot.train.run_state import STALE_HEARTBEAT_SECONDS, TrainRunConfig, compute_run_id
 
@@ -159,6 +164,33 @@ class QueueSummary:
 
 
 @dataclass(frozen=True)
+class RunnerSnapshot:
+    """Snapshot of `<artifact_root>/status/runner.json` written by the Colab Drive worker."""
+
+    state: str
+    current_job: str | None = None
+    last_poll_utc: str | None = None
+    poll_age_s: float | None = None
+    gpu_name: str | None = None
+    free_vram_mb: float | None = None
+    total_vram_mb: float | None = None
+    runner_id: str | None = None
+    control_signal: str | None = None
+    message: str | None = None
+
+
+@dataclass(frozen=True)
+class DriveJobsSummary:
+    """Counts of Drive job files under `<artifact_root>/jobs/*` and active control signal."""
+
+    pending: int = 0
+    running: int = 0
+    done: int = 0
+    failed: int = 0
+    control_signal: str | None = None
+
+
+@dataclass(frozen=True)
 class ProgressSnapshot:
     """Complete point-in-time progress snapshot for one tracker tick."""
 
@@ -168,6 +200,8 @@ class ProgressSnapshot:
     queue: QueueSummary
     gpu: GpuStats | None = None
     ram: RamStats | None = None
+    runner: RunnerSnapshot | None = None
+    drive_jobs: DriveJobsSummary | None = None
 
 
 @dataclass
@@ -287,12 +321,65 @@ def _safe_int(val: Any) -> int | None:
 def _read_json_safe(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        logger.warning("Could not parse JSON %s: %s", path, exc)
+    data = read_json_tolerant(path, retries=3, retry_delay_s=0.01)
+    if data is None:
+        logger.warning("Could not parse JSON %s (missing, empty, or partial sync)", path)
+    return data
+
+
+def read_runner_snapshot(artifact_root: str | Path, *, now: datetime) -> RunnerSnapshot | None:
+    """Read `<artifact_root>/status/runner.json`, tolerating missing or partial sync files."""
+    path = Path(artifact_root) / "status" / "runner.json"
+    data = _read_json_safe(path)
+    if data is None:
         return None
-    return raw if isinstance(raw, dict) else None
+    last_poll = data.get("last_poll_utc")
+    poll_dt = _parse_iso_utc(last_poll if isinstance(last_poll, str) else None)
+    poll_age_s = (
+        max(0.0, round((now - poll_dt).total_seconds(), 1)) if poll_dt is not None else None
+    )
+    return RunnerSnapshot(
+        state=str(data.get("state") or "unknown"),
+        current_job=str(data["current_job"]) if data.get("current_job") is not None else None,
+        last_poll_utc=str(last_poll) if isinstance(last_poll, str) else None,
+        poll_age_s=poll_age_s,
+        gpu_name=str(data["gpu_name"]) if data.get("gpu_name") is not None else None,
+        free_vram_mb=_safe_float(data.get("free_vram_mb")),
+        total_vram_mb=_safe_float(data.get("total_vram_mb")),
+        runner_id=str(data["runner_id"]) if data.get("runner_id") is not None else None,
+        control_signal=(
+            str(data["control_signal"]) if data.get("control_signal") is not None else None
+        ),
+        message=str(data["message"]) if data.get("message") is not None else None,
+    )
+
+
+def scan_drive_jobs(artifact_root: str | Path) -> DriveJobsSummary | None:
+    """Summarize `<artifact_root>/jobs/{pending,running,done,failed}` and `control/{PAUSE,STOP}`."""
+    root = Path(artifact_root)
+    jobs_root = root / "jobs"
+    ctrl_sig = read_control_signal(root)
+    if not jobs_root.is_dir() and ctrl_sig is None:
+        return None
+
+    def _count(sub: str) -> int:
+        folder = jobs_root / sub
+        if not folder.is_dir():
+            return 0
+        try:
+            return sum(
+                1 for p in folder.glob("*.json") if p.is_file() and not p.name.startswith(".")
+            )
+        except OSError:
+            return 0
+
+    return DriveJobsSummary(
+        pending=_count("pending"),
+        running=_count("running"),
+        done=_count("done"),
+        failed=_count("failed"),
+        control_signal=ctrl_sig,
+    )
 
 
 def _find_column(header_map: dict[str, int], candidates: tuple[str, ...]) -> int | None:
@@ -448,15 +535,14 @@ def compute_sec_per_epoch(
     return None, None
 
 
-def _translate_wsl_path_for_host(raw_path: str) -> Path:
-    """Translate `/mnt/<drive>/...` paths to `<DRIVE>:/...` when running on Windows."""
-    if os.name == "nt":
-        match = re.match(r"^/mnt/([a-zA-Z])/(.*)$", raw_path.strip())
-        if match:
-            drive = match.group(1).upper()
-            rest = match.group(2)
-            return Path(f"{drive}:/{rest}")
-    return Path(raw_path)
+def _translate_wsl_path_for_host(
+    raw_path: str,
+    *,
+    artifact_root: Path | None = None,
+    repo_root: Path | None = None,
+) -> Path:
+    """Normalize Windows, WSL (`/mnt/<drive>`), and Colab (`/content/...`) paths for the host."""
+    return normalize_cross_platform_path(raw_path, artifact_root=artifact_root, repo_root=repo_root)
 
 
 def _infer_dataset_version(
@@ -510,7 +596,7 @@ def expand_sweep_for_tracker(
 ) -> tuple[str, list[tuple[str, TrainRunConfig]]]:
     """Expand a sweep YAML into `(sweep_name, [(run_id, TrainRunConfig), ...])`.
 
-    Handles cross-platform `base_config` paths (`/mnt/d/...` on Windows) and infers
+    Handles cross-platform `base_config` paths (WSL mount paths on Windows) and infers
     `dataset_version` from `<artifact_root>/queue/*.json` or `runs/train/*/run.json`
     when `--dataset-version` is omitted.
     """
@@ -527,13 +613,16 @@ def expand_sweep_for_tracker(
     base: dict[str, Any] = {}
     if raw.get("base_config"):
         raw_base = str(raw["base_config"])
-        base_cfg_path = _translate_wsl_path_for_host(raw_base)
+        repo_root = Path(__file__).resolve().parents[2]
+        base_cfg_path = _translate_wsl_path_for_host(
+            raw_base, artifact_root=artifact_root, repo_root=repo_root
+        )
         if not base_cfg_path.is_file() and not base_cfg_path.is_absolute():
             candidate = (path.parent / base_cfg_path).resolve()
             if candidate.is_file():
                 base_cfg_path = candidate
-        if not base_cfg_path.is_file() and Path(raw_base).name == "base.yaml":
-            repo_base = Path(__file__).resolve().parents[2] / "configs" / "train" / "base.yaml"
+        if not base_cfg_path.is_file() and Path(raw_base.replace("\\", "/")).name == "base.yaml":
+            repo_base = repo_root / "configs" / "train" / "base.yaml"
             if repo_base.is_file():
                 base_cfg_path = repo_base
         if base_cfg_path.is_file():
@@ -1019,6 +1108,9 @@ def collect_progress(
         else None
     )
 
+    runner_snap = read_runner_snapshot(root, now=ref_now)
+    drive_jobs_summary = scan_drive_jobs(root)
+
     return ProgressSnapshot(
         timestamp_utc=ref_now.isoformat(),
         artifact_root=str(root),
@@ -1026,6 +1118,8 @@ def collect_progress(
         queue=queue_summary,
         gpu=gpu_stats,
         ram=ram_stats,
+        runner=runner_snap,
+        drive_jobs=drive_jobs_summary,
     )
 
 
@@ -1057,6 +1151,8 @@ def snapshot_to_dict(snapshot: ProgressSnapshot) -> dict[str, Any]:
         "artifact_root": snapshot.artifact_root,
         "gpu": asdict(snapshot.gpu) if snapshot.gpu is not None else None,
         "ram": asdict(snapshot.ram) if snapshot.ram is not None else None,
+        "runner": asdict(snapshot.runner) if snapshot.runner is not None else None,
+        "drive_jobs": asdict(snapshot.drive_jobs) if snapshot.drive_jobs is not None else None,
         "queue": asdict(snapshot.queue),
         "runs": [
             {
@@ -1099,6 +1195,24 @@ def render_progress_markdown(snapshot: ProgressSnapshot) -> str:
         )
     else:
         lines.append("- **WSL / Host RAM:** unavailable")
+
+    if snapshot.runner is not None:
+        rn = snapshot.runner
+        vram = f"{rn.free_vram_mb:.0f} MiB free" if rn.free_vram_mb is not None else "n/a"
+        ctrl = f", control `{rn.control_signal}`" if rn.control_signal else ""
+        lines.append(
+            f"- **Colab Runner:** `{rn.state}` (job `{rn.current_job or '-'}`, "
+            f"GPU `{rn.gpu_name or 'n/a'}`, VRAM `{vram}`, "
+            f"last poll `{format_duration(rn.poll_age_s)}` ago{ctrl})"
+        )
+
+    if snapshot.drive_jobs is not None:
+        dj = snapshot.drive_jobs
+        ctrl_str = f", control `{dj.control_signal}`" if dj.control_signal else ""
+        lines.append(
+            f"- **Drive Jobs:** {dj.pending} pending, {dj.running} running, "
+            f"{dj.done} done, {dj.failed} failed{ctrl_str}"
+        )
 
     q = snapshot.queue
     sweep_label = ", ".join(q.sweep_names) if q.sweep_names else "all runs"

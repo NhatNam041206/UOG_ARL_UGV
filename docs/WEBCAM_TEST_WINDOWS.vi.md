@@ -21,8 +21,8 @@ cd UOG_ARL_UGV
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -e . -c constraints.txt
-.\.venv\Scripts\python.exe -m pip install openvino==2026.5.0 onnxruntime matplotlib pycocotools -c constraints.txt
+.\.venv\Scripts\python.exe -m pip install -e ".[openvino]" -c constraints.txt
+.\.venv\Scripts\python.exe -m pip install onnxruntime matplotlib pycocotools -c constraints.txt
 ```
 
 Các lệnh bên dưới đều dùng `.\.venv\Scripts\python.exe`, nên không cần "activate" (tránh lỗi PowerShell chặn chạy script). Không cần cài PyTorch.
