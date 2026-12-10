@@ -24,24 +24,19 @@ Run it: `python -m leafbot.cli run -c configs/pipeline/sample_onnx_cpu.yaml -s f
 
 ---
 
-# WIP models: YOLO26n 512 px, OpenVINO (branch `wip/i1-fast-webcam`, detector reviewed)
+## v2 L2–L4 ONNX models (kept OUTSIDE `models/`)
 
-| Item | Value |
-|---|---|
-| Architecture | Ultralytics YOLO26n (NMS-free), single class `leaf`, 512 px, trained locally (same `wsl_v2` data and split as above, 50 epochs) |
-| `yolo26n_512_ov_int8/` | OpenVINO IR, post-training INT8 (NNCF accuracy-aware, calibrated on 300 TRAIN images only; no training or fine-tuning was done) |
-| `yolo26n_512_ov_fp32/` | The same weights in OpenVINO FP32, a fallback if INT8 misbehaves on your CPU |
-| Validation (503 images, 1,288 boxes, single seed) | INT8 mAP@0.5 0.8274, mAP@0.5:0.95 0.5799, small-leaf recall 0.427. FP32 mAP@0.5 0.8235, mAP@0.5:0.95 0.6042, small-leaf recall 0.455. INT8 loses localisation quality (mAP@0.5:0.95 -0.024) even though mAP@0.5 is slightly higher; the difference in mAP@0.5 is within noise |
-| Speed (detector only, 640x480 frames, 6 threads, 60 s, 11th Gen i7-11800H, WSL2) | 92.98 FPS in the verification run (`benchmark_verify_60s.json`), 90.95 FPS in the first run (`benchmark_agy_60s.json`). Full L1 pipeline (decode, preprocess none, detector, postprocess, ByteTrack, calibrated confidence, jsonl + overlay sinks, 60 s): 60.04 FPS, mean 16.65 ms, p95 21.97 ms in the verification run; 51.75 FPS in the first run |
-| Reliability | Detector passed review. Validation split only, single seed, not a final result. The test split is locked |
+**Do NOT copy the v2 L2–L4 ONNX files into `models/`** — `models/**` is tracked by git, not git-ignored. Store them in an external folder pointed to by `LEAFBOT_V2_MODELS_DIR` (for example `../weights_ext/v2_models`), with sub-paths:
 
-| File | Size | SHA-256 |
-|---|---:|---|
-| `yolo26n_512_ov_int8/model.bin` | 2,500,784 B | `44e00fff8e0858e90233a59e3014bb8dce6ac0c4db0d2e4ede8af0becaf8d5c5` |
-| `yolo26n_512_ov_int8/model.xml` | 748,594 B | `7944d6aafd382da502b8108d4f644ab34a39b3f0fb8cc9ad1af061609d7c46f7` |
-| `yolo26n_512_ov_fp32/model.bin` | 9,564,888 B | `0a3aaf768e1f33bf988880bad76949cfcbba82e350fca75910aebb2a93629aa9` |
-| `yolo26n_512_ov_fp32/model.xml` | 345,947 B | `2838a4769cc0e7b73ad6a3117dc56a214c3657e7397606a47726ef4c676fb81e` |
+| Stage | Sub-path | Architecture | Input | Key config notes |
+| --- | --- | --- | --- | --- |
+| **L2 (`onnx_species`)** | `i2/model.onnx` | MobileNetV4-Conv-S | 224 px RGB (`INTER_AREA`, ImageNet mean/std in 0–255) | 1 logit -> sigmoid `p_coffee`; threshold `0.818`, uncertain band `[0.5, 0.818)` |
+| **L3 (`onnx_unet_box`)** | `i3/model.onnx` | U-Net (`resnet18`, 4 ch) | 256 px RGB + box channel (`pad_frac: 0.15`) | Full-frame mask; `mask_quality` = mean prob inside mask |
+| **L4 (`onnx_disease`)** | `i4/model.onnx` | ConvNeXt-Atto | 256 px RGB (`INTER_AREA`) | 6-class multi-label sigmoid (`healthy`, `rust`, `leaf_miner`, `cercospora`, `phoma`, `red_spider_mite`); BRACOL native severity scale `0-4` (cut points `[0.38, 4.57, 9.98, 14.14]`) |
 
-(The `.xml` files had local file paths replaced by placeholders after export; the weights in `.bin` are unchanged.)
+Install them from the training runs folder (or a Drive pull) with checksum verification:
 
-Licence: derived from Ultralytics YOLO26, AGPL-3.0. Training data are the same CC BY 4.0 public datasets as above.
+```bash
+python scripts/install_v2_models.py --dest ../weights_ext/v2_models
+export LEAFBOT_V2_MODELS_DIR=../weights_ext/v2_models
+```

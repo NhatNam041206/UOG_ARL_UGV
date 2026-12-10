@@ -105,6 +105,7 @@
     guard: "type",
     classifier: "type",
     segmenter: "type",
+    health: "type",
   };
 
   function currentChoice(mod) {
@@ -288,17 +289,17 @@
       state.config.segmenter = { type: "none" };
       state.config.health = { type: "none" };
     } else if (level === "L2") {
-      if (clsType === "none") state.config.classifier = { type: "passthrough_coffee" };
+      if (clsType === "none") state.config.classifier = { type: "onnx_species" };
       state.config.segmenter = { type: "none" };
       state.config.health = { type: "none" };
     } else if (level === "L3") {
-      if (clsType === "none") state.config.classifier = { type: "passthrough_coffee" };
-      if (segType === "none") state.config.segmenter = { type: "classical_grabcut" };
+      if (clsType === "none") state.config.classifier = { type: "onnx_species" };
+      if (segType === "none") state.config.segmenter = { type: "onnx_unet_box" };
       state.config.health = { type: "none" };
     } else if (level === "L4") {
-      if (clsType === "none") state.config.classifier = { type: "passthrough_coffee" };
-      if (segType === "none") state.config.segmenter = { type: "classical_grabcut" };
-      if (hltType === "none") state.config.health = { type: "dummy_health" };
+      if (clsType === "none") state.config.classifier = { type: "onnx_species" };
+      if (segType === "none") state.config.segmenter = { type: "onnx_unet_box" };
+      if (hltType === "none") state.config.health = { type: "onnx_disease" };
     }
     setFormDirty(true, "Level changed to " + level + " — click Apply changes or Start");
     renderModules();

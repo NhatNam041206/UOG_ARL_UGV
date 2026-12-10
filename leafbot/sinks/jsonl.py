@@ -64,8 +64,19 @@ def frame_result_to_record(result: FrameResult) -> dict[str, Any]:
                     k: round(float(v), 4) for k, v in det.health.disease.scores.items()
                 }
                 leaf_item["disease_conf"] = round(float(det.health.disease.disease_conf), 4)
-                leaf_item["severity_pct"] = round(float(det.health.severity.severity_pct), 2)
-                leaf_item["severity_grade"] = int(det.health.severity.severity_grade)
+                leaf_item["severity_pct"] = (
+                    round(float(det.health.severity.severity_pct), 2)
+                    if det.health.severity.severity_pct is not None
+                    else None
+                )
+                leaf_item["severity_grade"] = (
+                    int(det.health.severity.severity_grade)
+                    if det.health.severity.severity_grade is not None
+                    else None
+                )
+                leaf_item["severity_scale"] = det.health.severity.severity_scale
+                if det.health.severity.reason is not None:
+                    leaf_item["severity_reason"] = det.health.severity.reason
                 leaf_item["health_status"] = det.health.status
                 if det.health.reason is not None:
                     leaf_item["health_reason"] = det.health.reason

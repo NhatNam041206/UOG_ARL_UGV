@@ -117,6 +117,21 @@ def render_overlay(
                     parts.append(det.species.species)
             if det.mask_result is not None and det.mask_result.status == "accepted":
                 parts.append(f"A={det.mask_result.leaf_area_px}")
+            if det.health is not None:
+                dis_list = det.health.disease.diseases
+                if dis_list:
+                    top_tags = [
+                        f"{name}:{det.health.disease.scores.get(name, 0.0):.2f}"
+                        for name in dis_list[:2]
+                    ]
+                    parts.append("+".join(top_tags))
+                else:
+                    parts.append("dis:uncertain")
+                sev = det.health.severity
+                if sev.severity_pct is not None and sev.severity_grade is not None:
+                    parts.append(f"sev={sev.severity_pct:.1f}% G{sev.severity_grade}")
+                else:
+                    parts.append("sev=n/a")
             if not is_accepted and det.reject_reason:
                 parts.append(f"[{det.reject_reason}]")
             elif not is_accepted:
@@ -141,8 +156,12 @@ def render_overlay(
     header_line = f"FPS: {fps:.1f} ({total_ms:.1f} ms) | {backend_text}"
     if result.level != "L1":
         header_line += f" | {result.level}"
-        if result.segmenter_name:
+        if result.classifier_name and result.classifier_name != "none":
+            header_line += f" cls={result.classifier_name}"
+        if result.segmenter_name and result.segmenter_name != "none":
             header_line += f" seg={result.segmenter_name}"
+        if result.health_name and result.health_name != "none":
+            header_line += f" hlt={result.health_name}"
         if result.classifier_name == "passthrough_coffee":
             header_line += " [DEMO]"
     hud_lines = [

@@ -22,6 +22,7 @@ from leafbot.core.registry import (
     CLASSIFIERS,
     DETECTORS,
     GUARDS,
+    HEALTH,
     PREPROCESSORS,
     ROIS,
     SEGMENTERS,
@@ -40,9 +41,12 @@ _NON_PARAM_FIELDS = frozenset({"type", "enabled", "method"})
 # Stages of PipelineConfig that exist in code as stubs/planned (greyed in the UI).
 PLANNED_MODULES: tuple[dict[str, str], ...] = (
     {
-        "id": "disease",
-        "label": "Disease / appearance head (L4a)",
-        "reason": "Stub only: L4 disease head is blocked on dataset fitness (G2).",
+        "id": "lesion_severity",
+        "label": "Lesion pixel segmenter (L4b)",
+        "reason": (
+            "No trained lesion-mask model yet: severity_pct and BRACOL severity_grade (0-4) "
+            "are computed only when a 3-class symptom mask is provided."
+        ),
     },
 )
 
@@ -235,6 +239,13 @@ def build_capabilities() -> dict[str, Any]:
             "segmenter",
             "Leaf instance segmenter (L3)",
             SEGMENTERS,
+            toggle=False,
+            default_enabled=None,
+        ),
+        _stage_module(
+            "health",
+            "Stage 4 health / disease (L4)",
+            HEALTH,
             toggle=False,
             default_enabled=None,
         ),

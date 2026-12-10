@@ -7,6 +7,8 @@ Auto-download is strictly disabled: if the file does not exist locally, `load()`
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -20,6 +22,53 @@ from leafbot.core.registry import SEGMENTERS
 from leafbot.core.rle import encode_mask_rle, mask_to_polygon
 from leafbot.core.types import MaskResult
 from leafbot.runtime.backends import BackendUnavailable
+
+SAM_WEIGHTS_ENV = "LEAFBOT_SAM_WEIGHTS"
+_DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_sam_weights_path(
+    raw_weights: str,
+    *,
+    repo_root: Path | None = None,
+) -> Path:
+    """Resolve a local SAM weights path without ever triggering auto-downloads.
+
+    Rules:
+    - Expands environment variables (`$VAR` / `${VAR}`) and `~`.
+    - When `raw_weights` uses a relative `weights_ext/...` placeholder (kept outside the
+      git repository because `models/**` is not git-ignored), checks `LEAFBOT_SAM_WEIGHTS`
+      first, then `<cwd>/<raw_weights>`, `<repo_root>/<raw_weights>`, and
+      `<repo_root.parent>/<raw_weights>`.
+    - Any other explicit path (including absolute paths) is returned as-is so missing-file
+      checks stay strict and predictable.
+    """
+    text = str(raw_weights or "").strip()
+    if not text:
+        env_val = os.environ.get(SAM_WEIGHTS_ENV, "").strip()
+        if env_val:
+            return Path(os.path.expandvars(env_val)).expanduser()
+        raise ValueError(
+            "sam_box requires an explicit local 'weights' path "
+            f"(or set {SAM_WEIGHTS_ENV} to a local mobile_sam.pt / sam2.1_t.pt file)."
+        )
+
+    expanded = os.path.expandvars(text)
+    p = Path(expanded).expanduser()
+    norm = expanded.replace("\\", "/").lstrip("./")
+    if not p.is_absolute() and norm.startswith("weights_ext/"):
+        env_val = os.environ.get(SAM_WEIGHTS_ENV, "").strip()
+        if env_val:
+            env_path = Path(os.path.expandvars(env_val)).expanduser()
+            if env_path.is_file():
+                return env_path
+        base = repo_root if repo_root is not None else _DEFAULT_REPO_ROOT
+        for cand in (p, base / p, base.parent / p):
+            if cand.is_file():
+                return cand
+        if env_val:
+            return Path(os.path.expandvars(env_val)).expanduser()
+    return p
 
 
 class SamBoxSegmenterConfig(StrictConfig):
@@ -58,6 +107,47 @@ class SamBoxSegmenter:
         self.cfg = cfg
         self._model: Any = None
         self._weights_path: Path | None = None
+        self._timed_predictor: Any = None
+        self._enc_ms_this_call: float = 0.0
+        self.last_encode_ms: float | None = None
+        self.last_decode_ms: float | None = None
+
+    def _install_predictor_timers(self) -> None:
+        """Wrap Ultralytics predictor encode/decode methods once to record exact timings.
+
+        Note: Ultralytics `prompt_inference()` invokes `get_im_features()` internally when
+        features are not pre-cached, so we subtract any nested encode duration from the
+        decoder wall time to report pure encode vs pure decode latency without double-counting.
+        """
+        pred = getattr(self._model, "predictor", None)
+        if pred is None or pred is self._timed_predictor:
+            return
+        orig_enc = getattr(pred, "get_im_features", None)
+        orig_dec = getattr(pred, "prompt_inference", None)
+        if callable(orig_enc):
+
+            def _timed_enc(*args: Any, **kwargs: Any) -> Any:
+                t0 = time.perf_counter()
+                out = orig_enc(*args, **kwargs)
+                dt_ms = (time.perf_counter() - t0) * 1000.0
+                self._enc_ms_this_call += dt_ms
+                self.last_encode_ms = round(self._enc_ms_this_call, 3)
+                return out
+
+            pred.get_im_features = _timed_enc
+        if callable(orig_dec):
+
+            def _timed_dec(*args: Any, **kwargs: Any) -> Any:
+                enc_before = self._enc_ms_this_call
+                t0 = time.perf_counter()
+                out = orig_dec(*args, **kwargs)
+                dt_total = (time.perf_counter() - t0) * 1000.0
+                nested_enc = self._enc_ms_this_call - enc_before
+                self.last_decode_ms = round(max(0.0, dt_total - nested_enc), 3)
+                return out
+
+            pred.prompt_inference = _timed_dec
+        self._timed_predictor = pred
 
     def load(self, cfg: dict[str, Any]) -> None:
         """Load local SAM weights strictly from disk (raises FileNotFoundError if absent)."""
@@ -66,17 +156,12 @@ class SamBoxSegmenter:
             merged.update({k: v for k, v in cfg.items() if k in SamBoxSegmenterConfig.model_fields})
             self.cfg = SamBoxSegmenterConfig.model_validate(merged)
 
-        raw_weights = str(self.cfg.weights or "").strip()
-        if not raw_weights:
-            raise ValueError(
-                "sam_box requires an explicit local 'weights' path (e.g. models/mobile_sam.pt)."
-            )
-        weights_path = Path(raw_weights).expanduser()
+        weights_path = resolve_sam_weights_path(self.cfg.weights)
         if not weights_path.is_file():
             raise FileNotFoundError(
                 f"SAM weights file not found at '{weights_path}'. "
                 "Automatic downloading is disabled; place mobile_sam.pt or sam2.1_t.pt locally "
-                "and set segmenter.weights to its path."
+                f"and set segmenter.weights or {SAM_WEIGHTS_ENV} to its path."
             )
         resolved = weights_path.resolve()
 
@@ -90,6 +175,7 @@ class SamBoxSegmenter:
         # Pass an absolute verified local path so Ultralytics never attempts a network download.
         self._model = SAM(str(resolved))
         self._weights_path = resolved
+        self._timed_predictor = None
 
     def warmup(self, n: int = 2) -> None:
         if self._model is None or n <= 0:
@@ -111,12 +197,19 @@ class SamBoxSegmenter:
 
         h, w = frame_bgr.shape[:2]
         bboxes = [[float(b[0]), float(b[1]), float(b[2]), float(b[3])] for b in boxes_xyxy]
+        self._enc_ms_this_call = 0.0
+        self.last_encode_ms = None
+        self.last_decode_ms = None
+        self._install_predictor_timers()
         preds = self._model.predict(
             source=frame_bgr,
             bboxes=bboxes,
             device=self.cfg.device,
             verbose=False,
         )
+        # On the very first call, Ultralytics lazily builds self._model.predictor inside predict();
+        # install hooks right after so every subsequent call records exact encode/decode latency.
+        self._install_predictor_timers()
         pred = preds[0] if preds else None
         raw_masks = (
             pred.masks.data.detach().cpu().numpy()

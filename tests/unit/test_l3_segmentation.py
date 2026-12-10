@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -15,13 +16,38 @@ from leafbot.core.pipeline import Pipeline
 from leafbot.core.registry import CLASSIFIERS, HEALTH, SEGMENTERS, register_builtin_plugins
 from leafbot.core.rle import decode_mask_rle, encode_mask_rle, mask_to_polygon
 from leafbot.segmenters.grabcut import GrabCutSegmenter, GrabCutSegmenterConfig
-from leafbot.segmenters.sam_box import SamBoxSegmenter, SamBoxSegmenterConfig
+from leafbot.segmenters.sam_box import (
+    SAM_WEIGHTS_ENV,
+    SamBoxSegmenter,
+    SamBoxSegmenterConfig,
+    resolve_sam_weights_path,
+)
 from leafbot.sinks.jsonl import OUTPUT_SCHEMA_V2, OUTPUT_SCHEMA_VERSION, frame_result_to_record
 from leafbot.sinks.overlay import render_overlay
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MOBILE_SAM_WEIGHTS = REPO_ROOT / "models" / "mobile_sam.pt"
-SAM21_WEIGHTS = REPO_ROOT / "models" / "sam2.1_t.pt"
+
+
+def _find_local_sam_weights(filename: str, env_override: str) -> Path | None:
+    """Locate local external SAM weights without copying into `models/` or downloading."""
+    for env_name in (env_override, SAM_WEIGHTS_ENV):
+        raw = os.environ.get(env_name, "").strip()
+        if raw:
+            cand = Path(raw).expanduser()
+            if cand.is_file() and (env_name == env_override or cand.name == filename):
+                return cand
+    for cand in (
+        REPO_ROOT.parent / "weights_ext" / "sam" / filename,
+        REPO_ROOT / "weights_ext" / "sam" / filename,
+        REPO_ROOT / "models" / filename,
+    ):
+        if cand.is_file():
+            return cand
+    return None
+
+
+MOBILE_SAM_WEIGHTS = _find_local_sam_weights("mobile_sam.pt", "LEAFBOT_MOBILE_SAM_WEIGHTS")
+SAM21_WEIGHTS = _find_local_sam_weights("sam2.1_t.pt", "LEAFBOT_SAM21_WEIGHTS")
 
 
 def _make_synthetic_leaf_scene() -> tuple[
@@ -73,6 +99,15 @@ def test_registries_and_demo_config_load() -> None:
     assert cfg.segmenter.type == "classical_grabcut"
     assert cfg.schedule.every_n_frames == 15
     assert cfg.schedule.on_new_track is True
+
+    sam_cfg = load_config(REPO_ROOT / "configs" / "pipeline" / "webcam_openvino_l3_mobilesam.yaml")
+    assert sam_cfg.level == "L3"
+    assert sam_cfg.detector.type == "openvino"
+    assert sam_cfg.classifier.type == "passthrough_coffee"
+    assert sam_cfg.segmenter.type == "sam_box"
+    assert sam_cfg.segmenter.weights == "weights_ext/sam/mobile_sam.pt"
+    assert sam_cfg.schedule.every_n_frames == 15
+    assert sam_cfg.schedule.on_new_track is True
 
 
 @pytest.mark.parametrize(
@@ -174,18 +209,49 @@ def test_sam_box_refuses_missing_weights_without_downloading(tmp_path: Path) -> 
     assert not missing.exists()
 
 
-@pytest.mark.skipif(
-    not (MOBILE_SAM_WEIGHTS.is_file() or SAM21_WEIGHTS.is_file()),
-    reason="Local SAM weights (mobile_sam.pt / sam2.1_t.pt) absent; no auto-download.",
+def test_sam_box_resolves_env_var_for_weights_ext_placeholder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_pt = tmp_path / "custom_sam.pt"
+    fake_pt.write_bytes(b"stub")
+    monkeypatch.setenv(SAM_WEIGHTS_ENV, str(fake_pt))
+    resolved = resolve_sam_weights_path("weights_ext/sam/mobile_sam.pt", repo_root=tmp_path)
+    assert resolved == fake_pt
+    # Explicit missing absolute path is NEVER silently overridden by LEAFBOT_SAM_WEIGHTS
+    missing = tmp_path / "explicit_missing.pt"
+    assert resolve_sam_weights_path(str(missing), repo_root=tmp_path) == missing
+
+
+@pytest.mark.parametrize(
+    ("label", "weights_path"),
+    [
+        ("mobile_sam", MOBILE_SAM_WEIGHTS),
+        ("sam2.1_t", SAM21_WEIGHTS),
+    ],
 )
-def test_sam_box_real_weights_smoke() -> None:
-    weights = MOBILE_SAM_WEIGHTS if MOBILE_SAM_WEIGHTS.is_file() else SAM21_WEIGHTS
-    img, _, box = _make_synthetic_leaf_scene()
-    seg = SamBoxSegmenter(SamBoxSegmenterConfig(weights=str(weights), device="cpu"))
+def test_sam_box_real_weights_smoke(label: str, weights_path: Path | None) -> None:
+    if weights_path is None or not weights_path.is_file():
+        pytest.skip(f"Local SAM weights ({label}) absent; no auto-download.")
+    img, gt_mask, box = _make_synthetic_leaf_scene()
+    seg = SamBoxSegmenter(SamBoxSegmenterConfig(weights=str(weights_path), device="cpu"))
     seg.load({})
+    seg.warmup(1)
     res = seg.segment(img, [box])
     assert len(res) == 1
-    assert res[0].leaf_area_px > 0
+    m = res[0]
+    assert m.status == "accepted"
+    assert m.reason is None
+    assert m.leaf_area_px > 200
+    assert m.mask_quality >= 0.5
+    assert m.rle is not None
+    assert np.array_equal(decode_mask_rle(m.rle), m.mask)
+    inter = int((m.mask & gt_mask).sum())
+    union = int((m.mask | gt_mask).sum())
+    iou = inter / max(1, union)
+    assert iou > 0.80, f"Expected {label} IoU > 0.80 on synthetic leaf, got {iou:.3f}"
+    assert seg.last_encode_ms is not None and seg.last_encode_ms > 0.0
+    assert seg.last_decode_ms is not None and seg.last_decode_ms > 0.0
+    assert seg.last_decode_ms < seg.last_encode_ms
 
 
 def test_l3_pipeline_schedule_cache_schema2_and_overlay_toggle(tmp_path: Path) -> None:

@@ -39,12 +39,16 @@ def test_capabilities_endpoint_lists_every_pipeline_stage(client: TestClient) ->
         "guard",
         "classifier",
         "segmenter",
+        "health",
         "schedule",
         "crops",
         "sinks",
     ):
         assert stage in modules, f"stage {stage} missing from capabilities"
         assert modules[stage]["status"] == "built"
+    assert "onnx_species" in modules["classifier"]["choices"]
+    assert "onnx_unet_box" in modules["segmenter"]["choices"]
+    assert "onnx_disease" in modules["health"]["choices"]
 
 
 def test_toggleable_modules_are_the_ones_with_an_enabled_flag() -> None:
@@ -58,7 +62,7 @@ def test_toggleable_modules_are_the_ones_with_an_enabled_flag() -> None:
 
 def test_planned_modules_are_greyed_with_a_reason() -> None:
     modules = _by_id(build_capabilities())
-    for planned in ("disease",):
+    for planned in ("lesion_severity",):
         assert modules[planned]["kind"] == "planned"
         assert modules[planned]["status"] == "not_built"
         assert modules[planned]["reason"]

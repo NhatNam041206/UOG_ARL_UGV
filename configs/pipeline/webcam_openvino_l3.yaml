@@ -1,0 +1,45 @@
+# Live webcam L3: OpenVINO INT8 YOLO26n + trained I2 species + trained I3 U-Net (ResNet18) mask.
+# Set `LEAFBOT_V2_MODELS_DIR` (populated via `python scripts/install_v2_models.py`) so `i2/model.onnx`
+# and `i3/model.onnx` resolve outside `models/`.
+level: L3
+source: {type: camera, device: 0, width: 640, height: 480}
+preprocess: {method: none}
+roi: {type: full}
+detector:
+  type: openvino
+  weights: models/yolo26n_512_ov_int8/model.xml
+  imgsz: 512
+  conf: 0.25
+  iou: 0.65
+  device: CPU
+  num_threads: 6
+  performance_hint: LATENCY
+  precision: int8
+  license: AGPL-3.0
+postprocess: {min_box_px: 24, nms_iou: 0.6}
+tracker: {type: bytetrack, enabled: true}
+confidence: {calibrator: models/yolo26n_512_ov_int8/calibrator.json, accept_threshold: 0.55}
+guard: {type: leafness, enabled: false}
+classifier:
+  type: onnx_species
+  weights: i2/model.onnx
+  imgsz: 224
+  threshold: 0.818
+  uncertain_low: 0.5
+  num_threads: 4
+segmenter:
+  type: onnx_unet_box
+  weights: i3/model.onnx
+  imgsz: 256
+  pad_frac: 0.15
+  threshold: 0.5
+  min_mask_quality: 0.5
+  min_leaf_area_px: 200
+  num_threads: 4
+schedule:
+  every_n_frames: 15
+  on_new_track: true
+  max_leaves_per_frame: 5
+  cache_ttl_frames: 45
+sinks: [{type: overlay, show: true}]
+mode: realtime

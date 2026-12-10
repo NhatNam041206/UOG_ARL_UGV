@@ -1,0 +1,40 @@
+# Live webcam L3 demo with MobileSAM (`sam_box`) on CPU:
+# OpenVINO INT8 YOLO26n + DEMO passthrough coffee classifier + box-prompted MobileSAM.
+# SAM weights stay outside `models/` (never committed to git): set `LEAFBOT_SAM_WEIGHTS`
+# or place `mobile_sam.pt` under `weights_ext/sam/mobile_sam.pt` (adjacent to or inside the repo).
+# NOTE: On laptop CPU, MobileSAM is significantly slower than `classical_grabcut`; see
+# `configs/pipeline/webcam_openvino_l3_demo.yaml` for the fast CPU default.
+level: L3
+source: {type: camera, device: 0, width: 640, height: 480}
+preprocess: {method: none}
+roi: {type: full}
+detector:
+  type: openvino
+  weights: models/yolo26n_512_ov_int8/model.xml
+  imgsz: 512
+  conf: 0.25
+  iou: 0.65
+  device: CPU
+  num_threads: 6
+  performance_hint: LATENCY
+  precision: int8
+  license: AGPL-3.0
+postprocess: {min_box_px: 24, nms_iou: 0.6}
+tracker: {type: bytetrack, enabled: true}
+confidence: {calibrator: models/yolo26n_512_ov_int8/calibrator.json, accept_threshold: 0.55}
+guard: {type: leafness, enabled: false}
+classifier:
+  type: passthrough_coffee
+segmenter:
+  type: sam_box
+  weights: weights_ext/sam/mobile_sam.pt
+  device: cpu
+  min_mask_quality: 0.5
+  min_leaf_area_px: 200
+schedule:
+  every_n_frames: 15
+  on_new_track: true
+  max_leaves_per_frame: 5
+  cache_ttl_frames: 45
+sinks: [{type: overlay, show: true}]
+mode: realtime

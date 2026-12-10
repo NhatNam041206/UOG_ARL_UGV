@@ -136,18 +136,34 @@ def inspect_config_models(
                     f"confidence.calibrator: {raw_cal} (model file missing; searched {models_dir})"
                 )
 
-    seg = resolved.get("segmenter")
-    if isinstance(seg, dict):
-        raw_seg_w = seg.get("weights")
-        if isinstance(raw_seg_w, str) and raw_seg_w.strip():
-            checked_any = True
-            target, ok = resolve_model_file(raw_seg_w, models_dir=models_dir, repo_root=repo_root)
-            if ok and target is not None:
-                seg["weights"] = str(target)
-            else:
-                missing.append(
-                    f"segmenter.weights: {raw_seg_w} (model file missing; searched {models_dir})"
-                )
+    for stage_key in ("classifier", "segmenter", "health"):
+        stage_cfg = resolved.get(stage_key)
+        if not isinstance(stage_cfg, dict):
+            continue
+        raw_w = stage_cfg.get("weights")
+        if not isinstance(raw_w, str) or not raw_w.strip():
+            continue
+        checked_any = True
+        target, ok = resolve_model_file(raw_w, models_dir=models_dir, repo_root=repo_root)
+        stype = str(stage_cfg.get("type") or "")
+        if not ok and stage_key == "segmenter" and stype == "sam_box":
+            from leafbot.segmenters.sam_box import resolve_sam_weights_path
+
+            sam_cand = resolve_sam_weights_path(raw_w, repo_root=repo_root)
+            if sam_cand.is_file():
+                target, ok = sam_cand, True
+        if not ok and stype in {"onnx_species", "onnx_unet_box", "onnx_disease"}:
+            from leafbot.runtime.v2_models import resolve_v2_weights_path
+
+            v2_cand = resolve_v2_weights_path(raw_w, repo_root=repo_root)
+            if v2_cand.is_file():
+                target, ok = v2_cand, True
+        if ok and target is not None:
+            stage_cfg["weights"] = str(target)
+        else:
+            missing.append(
+                f"{stage_key}.weights: {raw_w} (model file missing; searched {models_dir})"
+            )
 
     status = "missing" if missing else ("ok" if checked_any else "not_required")
     return {

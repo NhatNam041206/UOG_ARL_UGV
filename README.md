@@ -60,6 +60,13 @@ python scripts/check_env.py --artifact-root "$ARTIFACT_ROOT"
 
 ---
 
+## Device Test (full L1–L4 pipeline)
+
+To run detection → coffee/other → leaf mask → disease on another machine after pulling, follow
+[device_test/README.md](device_test/README.md) ([Vietnamese](device_test/README.vi.md)).
+
+---
+
 ## Quick Start
 
 ### 1. Where results live (`ARTIFACT_ROOT`)

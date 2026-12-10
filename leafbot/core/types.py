@@ -59,10 +59,11 @@ class DiseaseResult:
 
 @dataclass(frozen=True)
 class SeverityResult:
-    """Per-leaf output of Stage 4b severity estimator (L4 stub)."""
+    """Per-leaf output of Stage 4b severity estimator (BRACOL native grade 0-4)."""
 
-    severity_pct: float
-    severity_grade: int
+    severity_pct: float | None = None
+    severity_grade: int | None = None
+    severity_scale: str = "bracol_native_0_4"
     lesion_area_px: int | None = None
     ordinal_grade: int | None = None
     glare_frac: float = 0.0

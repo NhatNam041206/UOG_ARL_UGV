@@ -160,12 +160,15 @@ _BUILTIN_PLUGIN_MODULES: tuple[str, ...] = (
     "leafbot.confidence.person_suppressor",
     # L2 Classifiers
     "leafbot.classifiers.builtin",
+    "leafbot.classifiers.onnx_species",
     # L3 Segmenters
     "leafbot.segmenters.builtin",
     "leafbot.segmenters.grabcut",
     "leafbot.segmenters.sam_box",
-    # L4 Health (stub)
+    "leafbot.segmenters.onnx_unet_box",
+    # L4 Health
     "leafbot.health.builtin",
+    "leafbot.health.onnx_disease",
     # Sinks
     "leafbot.sinks.jsonl",
     "leafbot.sinks.overlay",
